@@ -1,25 +1,33 @@
-// App.js
-import React, { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   FlatList,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   SafeAreaView,
+  ScrollView,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
   View,
   Modal,
-  Pressable,
-  ScrollView,
-  Switch,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from "expo-file-system";
 
 /** =========================
- *  Constantes
+ *  LOGIN (UPGRADE)
+ *  ========================= */
+const AUTH_SESSION_KEY = "@vr_auth_session_v1";
+
+// Troque aqui se quiser
+const AUTH_USERNAME = "admin";
+const AUTH_PASSWORD = "1234";
+
+/** =========================
+ *  Constantes do App
  *  ========================= */
 const PROVIDERS = [
   { id: "alelo", name: "Alelo", retentionPct: 0.065 },
@@ -60,9 +68,7 @@ function centsToMoneyStr(cents) {
 }
 function MoneyInput({ label, valueCents, onChangeCents, placeholder = "R$ 0,00" }) {
   const [text, setText] = useState(centsToMoneyStr(valueCents));
-  useEffect(() => {
-    setText(centsToMoneyStr(valueCents));
-  }, [valueCents]);
+  useEffect(() => setText(centsToMoneyStr(valueCents)), [valueCents]);
 
   const handleChange = (t) => {
     const cents = moneyToCents(t);
@@ -103,11 +109,9 @@ function MoneyInput({ label, valueCents, onChangeCents, placeholder = "R$ 0,00" 
   );
 }
 
-/** ---- Máscara de CPF ---- */
+/** ---- Máscara CPF ---- */
 const maskCPF = (digits) => {
-  const only = String(digits || "")
-    .replace(/\D/g, "")
-    .slice(0, 11);
+  const only = String(digits || "").replace(/\D/g, "").slice(0, 11);
   const a = only.slice(0, 3);
   const b = only.slice(3, 6);
   const c = only.slice(6, 9);
@@ -120,7 +124,6 @@ const maskCPF = (digits) => {
   return out;
 };
 function CpfInput({ label, value, onChange }) {
-  const handleChange = (t) => onChange(maskCPF(t));
   return (
     <View style={{ marginTop: 10 }}>
       <Text style={{ color: "#9fb3c8", marginBottom: 6 }}>{label}</Text>
@@ -137,7 +140,7 @@ function CpfInput({ label, value, onChange }) {
       >
         <TextInput
           value={value ?? ""}
-          onChangeText={handleChange}
+          onChangeText={(t) => onChange(maskCPF(t))}
           placeholder="000.000.000-00"
           placeholderTextColor="#5f6f86"
           blurOnSubmit={false}
@@ -156,36 +159,26 @@ function CpfInput({ label, value, onChange }) {
 
 /** ---- Máscara de Telefone (+55 (DD) 99999-9999) ---- */
 const maskPhoneBR = (input) => {
-  let only = String(input ?? "").replace(/\D/g, "");
-
-  // permite limpar
-  if (!only) return "";
-
-  // remove prefixo 55 se veio digitado
+  let only = String(input || "").replace(/\D/g, "");
   if (only.startsWith("55")) only = only.slice(2);
-
-  // limita a 11 dígitos (DD + 9)
   only = only.slice(0, 11);
 
   const ddd = only.slice(0, 2);
   const local = only.slice(2);
 
   let formatted = "+55";
+  formatted += " (";
   if (ddd.length > 0) {
-    formatted += ` (${ddd}${ddd.length === 2 ? ") " : ""}`;
-  } else {
-    formatted += " (";
+    formatted += ddd;
+    if (ddd.length === 2) formatted += ") ";
   }
-
   if (local.length > 0) {
     if (local.length <= 5) formatted += local;
     else formatted += `${local.slice(0, 5)}-${local.slice(5)}`;
   }
-
   return formatted;
 };
 function PhoneInput({ label, value, onChange }) {
-  const handleChange = (t) => onChange(maskPhoneBR(t));
   return (
     <View style={{ marginTop: 10 }}>
       <Text style={{ color: "#9fb3c8", marginBottom: 6 }}>{label}</Text>
@@ -202,7 +195,7 @@ function PhoneInput({ label, value, onChange }) {
       >
         <TextInput
           value={value ?? ""}
-          onChangeText={handleChange}
+          onChangeText={(t) => onChange(maskPhoneBR(t))}
           placeholder="+55 (11) 91234-5678"
           placeholderTextColor="#5f6f86"
           blurOnSubmit={false}
@@ -210,6 +203,108 @@ function PhoneInput({ label, value, onChange }) {
           autoCorrect={false}
           autoCapitalize="none"
           keyboardType={Platform.OS === "web" ? "default" : "phone-pad"}
+          onKeyPress={(e) => e.stopPropagation?.()}
+          enterKeyHint="next"
+          style={{ color: "#fff", flex: 1, paddingVertical: 10 }}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** ---- PIX: máscara por tipo ---- */
+const maskCNPJ = (digits) => {
+  const only = String(digits || "").replace(/\D/g, "").slice(0, 14);
+  const a = only.slice(0, 2);
+  const b = only.slice(2, 5);
+  const c = only.slice(5, 8);
+  const d = only.slice(8, 12);
+  const e = only.slice(12, 14);
+  let out = "";
+  if (a) out += a;
+  if (b) out += (out ? "." : "") + b;
+  if (c) out += (out ? "." : "") + c;
+  if (d) out += (out ? "/" : "") + d;
+  if (e) out += (out ? "-" : "") + e;
+  return out;
+};
+const maskUUID = (input) => {
+  const only = String(input || "").toLowerCase().replace(/[^0-9a-f]/g, "").slice(0, 32);
+  const p1 = only.slice(0, 8);
+  const p2 = only.slice(8, 12);
+  const p3 = only.slice(12, 16);
+  const p4 = only.slice(16, 20);
+  const p5 = only.slice(20, 32);
+  let out = p1;
+  if (p2) out += "-" + p2;
+  if (p3) out += "-" + p3;
+  if (p4) out += "-" + p4;
+  if (p5) out += "-" + p5;
+  return out;
+};
+const normalizeEmail = (s) => String(s || "").trim().toLowerCase();
+const maskPixKeyByType = (pixType, value) => {
+  const t = String(pixType || "cpf");
+  if (t === "cpf") return maskCPF(value);
+  if (t === "cnpj") return maskCNPJ(value);
+  if (t === "phone") return maskPhoneBR(value);
+  if (t === "email") return normalizeEmail(value);
+  if (t === "random") return maskUUID(value);
+  return String(value || "");
+};
+const pixPlaceholder = (pixType) => {
+  switch (pixType) {
+    case "cpf":
+      return "000.000.000-00";
+    case "cnpj":
+      return "00.000.000/0000-00";
+    case "phone":
+      return "+55 (11) 91234-5678";
+    case "email":
+      return "email@dominio.com";
+    case "random":
+      return "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx";
+    default:
+      return "Chave PIX";
+  }
+};
+const pixKeyboard = (pixType) => {
+  if (Platform.OS === "web") return "default";
+  if (pixType === "phone") return "phone-pad";
+  if (pixType === "email") return "email-address";
+  if (pixType === "cpf" || pixType === "cnpj") return "numeric";
+  return "default";
+};
+function PixKeyInput({ label, pixType, value, onChange }) {
+  useEffect(() => {
+    onChange(maskPixKeyByType(pixType, value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pixType]);
+
+  return (
+    <View style={{ marginTop: 10 }}>
+      <Text style={{ color: "#9fb3c8", marginBottom: 6 }}>{label}</Text>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          backgroundColor: "#121a2a",
+          borderWidth: 1,
+          borderColor: "#1f2a44",
+          borderRadius: 10,
+          paddingHorizontal: 10,
+        }}
+      >
+        <TextInput
+          value={value ?? ""}
+          onChangeText={(t) => onChange(maskPixKeyByType(pixType, t))}
+          placeholder={pixPlaceholder(pixType)}
+          placeholderTextColor="#5f6f86"
+          blurOnSubmit={false}
+          onSubmitEditing={() => {}}
+          autoCorrect={false}
+          autoCapitalize="none"
+          keyboardType={pixKeyboard(pixType)}
           onKeyPress={(e) => e.stopPropagation?.()}
           enterKeyHint="next"
           style={{ color: "#fff", flex: 1, paddingVertical: 10 }}
@@ -288,7 +383,7 @@ const kb = (kind) => {
   if (kind === "numeric") return "numeric";
   return "default";
 };
-function LabeledInput({ label, value, onChangeText, keyboardType, placeholder, right, autoCapitalize = "none" }) {
+function LabeledInput({ label, value, onChangeText, keyboardType, placeholder, right, autoCapitalize = "none", secure }) {
   return (
     <View style={{ marginTop: 10 }}>
       <Text style={{ color: "#9fb3c8", marginBottom: 6 }}>{label}</Text>
@@ -313,6 +408,7 @@ function LabeledInput({ label, value, onChangeText, keyboardType, placeholder, r
           autoCorrect={false}
           autoCapitalize={autoCapitalize}
           keyboardType={Platform.OS === "web" ? "default" : keyboardType ?? "default"}
+          secureTextEntry={!!secure}
           onKeyPress={(e) => e.stopPropagation?.()}
           enterKeyHint="next"
           style={{ color: "#fff", flex: 1, paddingVertical: 10 }}
@@ -343,7 +439,6 @@ function Select({ label, value, onChange, options, placeholder = "Selecione...",
       <Pressable onPress={() => !disabled && setOpen(true)} style={baseStyle}>
         <Text style={{ color: "#fff" }}>{selected}</Text>
       </Pressable>
-
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable
           onPress={() => setOpen(false)}
@@ -391,65 +486,26 @@ function Select({ label, value, onChange, options, placeholder = "Selecione...",
 }
 
 /** =========================
- *  Gráfico de barras (lucro por mês) — FIX web + mobile
+ *  Gráfico de barras (lucro por mês)
  *  ========================= */
 function BarsChart({ data, title }) {
   const max = Math.max(1, ...data);
-
-  const [boxW, setBoxW] = React.useState(0);
-  const [hover, setHover] = React.useState({ i: -1, x: 0, y: 0 });
-
-  const wrapperRef = React.useRef(null);
-  const [wrapperRect, setWrapperRect] = React.useState(null);
+  const [boxW, setBoxW] = useState(0);
+  const [hover, setHover] = useState({ i: -1, x: 0, y: 0 });
 
   const chartHeight = 200;
   const padH = 16,
     padV = 12;
+
   const innerW = Math.max(0, boxW - padH * 2);
   const cellW = innerW > 0 ? innerW / data.length : 0;
   const barW = Math.max(16, Math.min(40, cellW * 0.55));
-  const gap = cellW - barW;
 
-  const updateWrapperRect = React.useCallback(() => {
-    const node = wrapperRef.current;
-    if (!node) return;
-
-    // WEB
-    if (Platform.OS === "web" && node.getBoundingClientRect) {
-      const r = node.getBoundingClientRect();
-      setWrapperRect({ left: r.left, top: r.top, width: r.width, height: r.height });
-      return;
-    }
-
-    // NATIVE
-    if (node.measureInWindow) {
-      node.measureInWindow((x, y, width, height) => {
-        setWrapperRect({ left: x, top: y, width, height });
-      });
-    }
-  }, []);
-
-  React.useEffect(() => {
-    const t = setTimeout(updateWrapperRect, 0);
-    return () => clearTimeout(t);
-  }, [updateWrapperRect]);
-
-  const showHoverWeb = (i, e) => {
-    if (!wrapperRect) return;
-    const { clientX, clientY } = e?.nativeEvent || {};
-    const x = clientX - wrapperRect.left;
-    const y = clientY - wrapperRect.top;
+  const showHover = (i, barH) => {
+    const x = padH + i * cellW + cellW / 2;
+    const y = padV + (chartHeight - barH);
     setHover({ i, x, y });
   };
-
-  const showHoverNative = (i, e) => {
-    if (!wrapperRect) return;
-    const { pageX, pageY } = e?.nativeEvent || {};
-    const x = pageX - wrapperRect.left;
-    const y = pageY - wrapperRect.top;
-    setHover({ i, x, y });
-  };
-
   const hideHover = () => setHover({ i: -1, x: 0, y: 0 });
 
   return (
@@ -457,11 +513,7 @@ function BarsChart({ data, title }) {
       <Text style={{ color: "#dbe7ff", fontWeight: "700", marginBottom: 8 }}>{title}</Text>
 
       <View
-        ref={wrapperRef}
-        onLayout={(e) => {
-          setBoxW(e.nativeEvent.layout.width);
-          updateWrapperRect();
-        }}
+        onLayout={(e) => setBoxW(e.nativeEvent.layout.width)}
         style={{
           position: "relative",
           width: "100%",
@@ -477,20 +529,17 @@ function BarsChart({ data, title }) {
       >
         <View style={{ flexDirection: "row", alignItems: "flex-end", height: chartHeight }}>
           {data.map((v, i) => {
-            const h = Math.round((v / max) * (chartHeight - 18));
+            const barH = Math.round((v / max) * (chartHeight - 18));
             return (
-              <View
-                key={i}
-                style={{ width: cellW, alignItems: "center", paddingHorizontal: gap / 2 }}
-                onMouseMove={Platform.OS === "web" ? (e) => showHoverWeb(i, e) : undefined}
-                onMouseLeave={Platform.OS === "web" ? hideHover : undefined}
-              >
+              <View key={i} style={{ width: cellW, alignItems: "center" }}>
                 <Pressable
-                  onPressIn={Platform.OS !== "web" ? (e) => showHoverNative(i, e) : undefined}
-                  onPressOut={Platform.OS !== "web" ? hideHover : undefined}
+                  onHoverIn={() => showHover(i, barH)}
+                  onHoverOut={hideHover}
+                  onPressIn={() => showHover(i, barH)}
+                  onPressOut={hideHover}
                   style={{
                     width: barW,
-                    height: h,
+                    height: barH,
                     backgroundColor: "#2563eb",
                     borderTopLeftRadius: 6,
                     borderTopRightRadius: 6,
@@ -514,8 +563,8 @@ function BarsChart({ data, title }) {
             pointerEvents="none"
             style={{
               position: "absolute",
-              left: Math.max(8, Math.min(boxW - 120, hover.x - 60)),
-              top: Math.max(8, hover.y - 36),
+              left: Math.max(8, Math.min(boxW - 140, hover.x - 70)),
+              top: Math.max(8, hover.y - 44),
               backgroundColor: "#0b1220",
               borderColor: "#1f2a44",
               borderWidth: 1,
@@ -534,7 +583,7 @@ function BarsChart({ data, title }) {
 }
 
 /** =========================
- *  Chips & Status
+ *  Status pill
  *  ========================= */
 function StatusPill({ paid, paidAtISO }) {
   const label = paid ? `Pago em ${new Date(paidAtISO).toLocaleDateString("pt-BR")}` : "Pendente";
@@ -555,56 +604,195 @@ function StatusPill({ paid, paidAtISO }) {
 }
 
 /** =========================
+ *  Recalc de agregados do cliente (sempre consistente)
+ *  ========================= */
+function recalcClientAggregates(clientsArr, salesArr) {
+  const byId = new Map();
+  (clientsArr || []).forEach((c) => {
+    byId.set(c.id, {
+      ...c,
+      totalSoldCents: 0,
+      toPayCents: 0,
+      transferredCents: 0,
+    });
+  });
+
+  (salesArr || []).forEach((s) => {
+    if (!s?.clientId) return;
+    const c = byId.get(s.clientId);
+    if (!c) return;
+
+    const faceCents = s.faceCents || 0;
+    const face = faceCents / 100;
+    const feeCents = Math.round(face * (s.salePct || 0) * 100);
+    const payoutCents = Math.max(0, faceCents - feeCents);
+
+    c.totalSoldCents += faceCents;
+
+    if (s.paid) c.transferredCents += s.paidAmountCents || 0;
+    else c.toPayCents += payoutCents;
+
+    byId.set(c.id, c);
+  });
+
+  return Array.from(byId.values());
+}
+
+/** =========================
+ *  TELA DE LOGIN (UPGRADE)
+ *  ========================= */
+function LoginScreen({ onLogin }) {
+  const [user, setUser] = useState("");
+  const [pass, setPass] = useState("");
+  const [remember, setRemember] = useState(true);
+
+  const doLogin = async () => {
+    const u = (user || "").trim();
+    const p = String(pass || "");
+
+    if (!u || !p) return Alert.alert("Atenção", "Informe usuário e senha.");
+
+    if (u !== AUTH_USERNAME || p !== AUTH_PASSWORD) {
+      return Alert.alert("Login inválido", "Usuário ou senha incorretos.");
+    }
+
+    if (remember) {
+      await AsyncStorage.setItem(AUTH_SESSION_KEY, JSON.stringify({ logged: true, at: new Date().toISOString() }));
+    }
+
+    onLogin();
+  };
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220" }}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 18 }}>
+          <View
+            style={{
+              backgroundColor: "#0f172a",
+              borderWidth: 1,
+              borderColor: "#1f2a44",
+              borderRadius: 18,
+              padding: 16,
+            }}
+          >
+            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "800" }}>VR Vendas</Text>
+            <Text style={{ color: "#9fb3c8", marginTop: 4 }}>Entre com seu usuário e senha</Text>
+
+            <LabeledInput
+              label="Usuário"
+              value={user}
+              onChangeText={setUser}
+              placeholder="admin"
+              keyboardType={kb()}
+              autoCapitalize="none"
+            />
+
+            <LabeledInput
+              label="Senha"
+              value={pass}
+              onChangeText={setPass}
+              placeholder="••••"
+              keyboardType={kb()}
+              autoCapitalize="none"
+              secure
+            />
+
+            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 10 }}>
+              <Switch value={remember} onValueChange={setRemember} />
+              <Text style={{ color: "#dbe7ff", marginLeft: 8, fontWeight: "600" }}>Manter conectado</Text>
+            </View>
+
+            <View style={{ flexDirection: "row", gap: 12, marginTop: 14 }}>
+              <PrimaryButton title="Entrar" onPress={doLogin} />
+            </View>
+
+            <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 12 }}>
+              Padrão: usuário <Text style={{ fontWeight: "800" }}>admin</Text> · senha{" "}
+              <Text style={{ fontWeight: "800" }}>1234</Text>
+            </Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+/** =========================
  *  App
  *  ========================= */
 export default function App() {
-  // abas
+  const nowRef = useRef(new Date());
+  const now = nowRef.current;
+
+  /** ====== AUTH STATE ====== */
+  const [authChecked, setAuthChecked] = useState(false);
+  const [isLogged, setIsLogged] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(AUTH_SESSION_KEY);
+        if (raw) {
+          const session = JSON.parse(raw);
+          if (session?.logged) setIsLogged(true);
+        }
+      } catch {}
+      setAuthChecked(true);
+    })();
+  }, []);
+
+  const handleLogout = async () => {
+    await AsyncStorage.removeItem(AUTH_SESSION_KEY);
+    setIsLogged(false);
+  };
+
+  /** ===== Abas ===== */
   const [tab, setTab] = useState("cadastro");
 
-  // vendas
-  const nowInit = new Date();
+  /** ===== vendas / clientes ===== */
   const [sales, setSales] = useState([]);
-  // clientes
   const [clients, setClients] = useState([]);
 
-  // formulário de venda
+  /** ===== formulário de venda ===== */
   const [clientId, setClientId] = useState("none");
   const [providerId, setProviderId] = useState(PROVIDERS[0].id);
-  const [faceCents, setFaceCents] = useState(10000); // R$100,00
-  const [vaCents, setVaCents] = useState(0); // VA
-  const [vrCents, setVrCents] = useState(0); // VR
-  const [salePctStr, setSalePctStr] = useState("15"); // padrão 15%
+  const [faceCents, setFaceCents] = useState(10000);
+  const [vaCents, setVaCents] = useState(0);
+  const [vrCents, setVrCents] = useState(0);
+  const [salePctStr, setSalePctStr] = useState("15");
 
-  // data/hora da venda
-  const [selYear, setSelYear] = useState(nowInit.getFullYear());
-  const [selMonth, setSelMonth] = useState(nowInit.getMonth() + 1);
-  const [selDay, setSelDay] = useState(nowInit.getDate());
-  const [selHour, setSelHour] = useState(nowInit.getHours());
-  const [selMinute, setSelMinute] = useState(Math.floor(nowInit.getMinutes() / 5) * 5);
+  /** ===== data/hora da venda ===== */
+  const [selYear, setSelYear] = useState(now.getFullYear());
+  const [selMonth, setSelMonth] = useState(now.getMonth() + 1);
+  const [selDay, setSelDay] = useState(now.getDate());
+  const [selHour, setSelHour] = useState(now.getHours());
+  const [selMinute, setSelMinute] = useState(Math.floor(now.getMinutes() / 5) * 5);
   const [useNowTime, setUseNowTime] = useState(true);
 
-  // filtros de vendas
-  const now = new Date();
+  /** ===== filtros de vendas ===== */
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
   const [soldBaseVendas, setSoldBaseVendas] = useState("face");
   const [providerFilterVendas, setProviderFilterVendas] = useState("all");
 
-  // filtros de resumo
+  /** ===== resumo ===== */
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();
   const [providerFilterResumo, setProviderFilterResumo] = useState("all");
   const [soldBaseResumo, setSoldBaseResumo] = useState("face");
 
-  // edição / pagamento / excluir
+  /** ===== edição / pagamento ===== */
   const [editSale, setEditSale] = useState(null);
   const [markPaidSale, setMarkPaidSale] = useState(null);
   const [paidAmountCents, setPaidAmountCents] = useState(0);
   const [paidMethod, setPaidMethod] = useState("pix");
   const [paidNotes, setPaidNotes] = useState("");
+
+  /** ===== excluir cliente ===== */
   const [confirmDeleteClient, setConfirmDeleteClient] = useState(null);
 
-  // editar cliente
+  /** ===== editar cliente ===== */
   const [editClient, setEditClient] = useState(null);
   const [editCliName, setEditCliName] = useState("");
   const [editCliPhone, setEditCliPhone] = useState("");
@@ -613,7 +801,7 @@ export default function App() {
   const [editCliPixKey, setEditCliPixKey] = useState("");
   const [editCliProviderId, setEditCliProviderId] = useState(PROVIDERS[0].id);
 
-  // clientes – form
+  /** ===== clientes – form ===== */
   const [cliName, setCliName] = useState("");
   const [cliPhone, setCliPhone] = useState("");
   const [cliCpf, setCliCpf] = useState("");
@@ -621,99 +809,57 @@ export default function App() {
   const [cliPixKey, setCliPixKey] = useState("");
   const [cliProviderId, setCliProviderId] = useState(PROVIDERS[0].id);
 
-  const persistSales = async (arr) => {
-    setSales(arr);
-    await AsyncStorage.setItem(STORAGE_SALES, JSON.stringify(arr));
-  };
+  /** ===== Load ===== */
+  useEffect(() => {
+    if (!isLogged) return; // só carrega dados após login
+    (async () => {
+      const rawS = await AsyncStorage.getItem(STORAGE_SALES);
+      const rawC = await AsyncStorage.getItem(STORAGE_CLIENTS);
+
+      const loadedSales = rawS ? JSON.parse(rawS) : [];
+      const loadedClients = rawC ? JSON.parse(rawC) : [];
+
+      const fixedClients = recalcClientAggregates(loadedClients, loadedSales);
+
+      setSales(loadedSales);
+      setClients(fixedClients);
+      await AsyncStorage.setItem(STORAGE_CLIENTS, JSON.stringify(fixedClients));
+    })().catch(() => {});
+  }, [isLogged]);
+
   const persistClients = async (arr) => {
     setClients(arr);
     await AsyncStorage.setItem(STORAGE_CLIENTS, JSON.stringify(arr));
   };
 
-  /** ===== Recalcular totais dos clientes a partir das vendas (evita drift) ===== */
-  const expectedPayoutCentsFromSale = (s) => {
-    const faceCentsLocal = s?.faceCents || 0;
-    const salePct = s?.salePct || 0;
-    const feeCents = Math.round(faceCentsLocal * salePct);
-    return Math.max(0, faceCentsLocal - feeCents);
+  const persistSalesAndRecalc = async (salesArr, clientsBaseOverride = null) => {
+    const base = clientsBaseOverride ?? clients;
+    const recalced = recalcClientAggregates(base, salesArr);
+
+    setSales(salesArr);
+    setClients(recalced);
+
+    await AsyncStorage.multiSet([
+      [STORAGE_SALES, JSON.stringify(salesArr)],
+      [STORAGE_CLIENTS, JSON.stringify(recalced)],
+    ]);
   };
 
-  const recalcClientsFromSales = (salesArr, clientsArr) => {
-    const map = new Map(
-      (clientsArr || []).map((c) => [
-        c.id,
-        {
-          ...c,
-          totalSoldCents: 0,
-          toPayCents: 0,
-          transferredCents: 0,
-        },
-      ])
-    );
-
-    for (const s of salesArr || []) {
-      if (!s?.clientId) continue;
-      const c = map.get(s.clientId);
-      if (!c) continue;
-
-      const faceCentsLocal = s.faceCents || 0;
-      const expected = expectedPayoutCentsFromSale(s);
-      const paidAmt = s.paid ? s.paidAmountCents || 0 : 0;
-
-      c.totalSoldCents += faceCentsLocal;
-      c.transferredCents += paidAmt;
-      c.toPayCents += Math.max(0, expected - paidAmt);
-    }
-
-    return Array.from(map.values());
-  };
-
-  const persistSalesAndRecalc = async (newSales, baseClients = clients) => {
-    setSales(newSales);
-    await AsyncStorage.setItem(STORAGE_SALES, JSON.stringify(newSales));
-
-    const newClients = recalcClientsFromSales(newSales, baseClients);
-    setClients(newClients);
-    await AsyncStorage.setItem(STORAGE_CLIENTS, JSON.stringify(newClients));
-  };
-
-  /** ===== Load inicial ===== */
-  useEffect(() => {
-    (async () => {
-      const rawS = await AsyncStorage.getItem(STORAGE_SALES);
-      const loadedSales = rawS ? JSON.parse(rawS) : [];
-
-      const rawC = await AsyncStorage.getItem(STORAGE_CLIENTS);
-      const loadedClients = rawC ? JSON.parse(rawC) : [];
-
-      const normClients = (loadedClients || []).map((c) => ({
-        ...c,
-        totalSoldCents: c.totalSoldCents || 0,
-        toPayCents: c.toPayCents || 0,
-        transferredCents: c.transferredCents || 0,
-      }));
-
-      setSales(loadedSales);
-      setClients(recalcClientsFromSales(loadedSales, normClients));
-    })().catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  /** ===== Helpers de data e selects ===== */
+  /** ===== Helpers de selects ===== */
   const availableYears = useMemo(() => {
-    const years = new Set();
-    sales.forEach((s) => years.add(new Date(s.dateISO).getFullYear()));
-    years.add(now.getFullYear());
-    return Array.from(years).sort((a, b) => b - a);
+    const yearsSet = new Set();
+    sales.forEach((s) => yearsSet.add(new Date(s.dateISO).getFullYear()));
+    yearsSet.add(now.getFullYear());
+    return Array.from(yearsSet).sort((a, b) => b - a);
   }, [sales, now]);
 
-  const dayOptions = useMemo(() => {
-    const maxD = daysInMonth(selYear, selMonth);
-    const cur = Math.min(selDay, maxD);
-    if (cur !== selDay) setSelDay(cur);
-    return Array.from({ length: maxD }, (_, i) => ({ label: pad2(i + 1), value: i + 1 }));
-  }, [selYear, selMonth, selDay]);
+  const maxDays = useMemo(() => daysInMonth(selYear, selMonth), [selYear, selMonth]);
+  useEffect(() => setSelDay((d) => Math.min(d, maxDays)), [maxDays]);
 
+  const dayOptions = useMemo(
+    () => Array.from({ length: maxDays }, (_, i) => ({ label: pad2(i + 1), value: i + 1 })),
+    [maxDays]
+  );
   const monthOptions = useMemo(() => Array.from({ length: 12 }, (_, i) => ({ label: MONTHS[i], value: i + 1 })), []);
   const yearOptions = useMemo(() => {
     const years = new Set(availableYears);
@@ -726,17 +872,13 @@ export default function App() {
   }, [availableYears, now]);
 
   const hourOptions = useMemo(() => Array.from({ length: 24 }, (_, h) => ({ label: pad2(h), value: h })), []);
-  const minuteOptions = useMemo(
-    () => Array.from({ length: 12 }, (_, i) => i * 5).map((m) => ({ label: pad2(m), value: m })),
-    []
-  );
+  const minuteOptions = useMemo(() => Array.from({ length: 12 }, (_, i) => i * 5).map((m) => ({ label: pad2(m), value: m })), []);
 
   /** ===== Clientes ===== */
   const clientsOptions = useMemo(
     () => [{ label: "Sem cliente", value: "none" }, ...clients.map((c) => ({ label: c.name, value: c.id }))],
     [clients]
   );
-
   const getClientById = (id) => clients.find((c) => c.id === id);
   const getClientNameFromSale = (s) => {
     if (s.clientName) return s.clientName;
@@ -744,37 +886,7 @@ export default function App() {
     return "";
   };
 
-  // ADD CLIENTE
-  const handleAddClient = async () => {
-    const name = (cliName || "").trim();
-    if (!name) return Alert.alert("Atenção", "Informe o nome do cliente.");
-    const newClient = {
-      id: Math.random().toString(36).slice(2),
-      name,
-      phone: (cliPhone || "").trim(),
-      cpf: (cliCpf || "").trim(),
-      pixType: cliPixType,
-      pixKey: (cliPixKey || "").trim(),
-      defaultProviderId: cliProviderId,
-      totalSoldCents: 0,
-      toPayCents: 0,
-      transferredCents: 0,
-      createdAt: new Date().toISOString(),
-    };
-    const arr = [newClient, ...clients];
-    await persistClients(arr);
-
-    // limpa formulário
-    setCliName("");
-    setCliPhone("");
-    setCliCpf("");
-    setCliPixType("cpf");
-    setCliPixKey("");
-    setCliProviderId(PROVIDERS[0].id);
-    Alert.alert("Pronto", "Cliente cadastrado!");
-  };
-
-  // Ajusta provedor ao escolher cliente no cadastro de venda
+  /** Ajusta provedor ao escolher cliente */
   useEffect(() => {
     if (clientId && clientId !== "none") {
       const c = getClientById(clientId);
@@ -783,13 +895,47 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId]);
 
+  /** ===== ADD CLIENTE ===== */
+  const handleAddClient = async () => {
+    const name = (cliName || "").trim();
+    if (!name) return Alert.alert("Atenção", "Informe o nome do cliente.");
+
+    const newClient = {
+      id: Math.random().toString(36).slice(2),
+      name,
+      phone: (cliPhone || "").trim(),
+      cpf: (cliCpf || "").trim(),
+      pixType: cliPixType,
+      pixKey: (cliPixKey || "").trim(),
+      defaultProviderId: cliProviderId,
+      createdAt: new Date().toISOString(),
+      totalSoldCents: 0,
+      toPayCents: 0,
+      transferredCents: 0,
+    };
+
+    const base = [newClient, ...clients];
+    const recalced = recalcClientAggregates(base, sales);
+    await persistClients(recalced);
+
+    setCliName("");
+    setCliPhone("");
+    setCliCpf("");
+    setCliPixType("cpf");
+    setCliPixKey("");
+    setCliProviderId(PROVIDERS[0].id);
+
+    Alert.alert("Pronto", "Cliente cadastrado!");
+  };
+
+  /** ===== ADD VENDA ===== */
   const derivedFaceCents = (vaCents || 0) + (vrCents || 0);
   const faceCentsToUse = derivedFaceCents > 0 ? derivedFaceCents : faceCents || 0;
 
-  // ADD VENDA
   const handleAddSale = async () => {
     const face = faceCentsToUse / 100;
     const salePct = pctStrToFloat(salePctStr);
+
     if (face <= 0) return Alert.alert("Ops", "Informe um valor válido (preencha VA/VR ou Valor Face).");
     if (salePct <= 0 || salePct > 1) return Alert.alert("Ops", "Informe um % de venda entre 0 e 100.");
 
@@ -797,7 +943,9 @@ export default function App() {
     if (salePct < retention) {
       return Alert.alert(
         "Atenção",
-        `O % de venda (${(salePct * 100).toFixed(2)}%) não pode ser menor que a retenção do provedor (${(retention * 100).toFixed(2)}%).`
+        `O % de venda (${(salePct * 100).toFixed(2)}%) não pode ser menor que a retenção do provedor (${(
+          retention * 100
+        ).toFixed(2)}%).`
       );
     }
 
@@ -828,23 +976,13 @@ export default function App() {
       paidNotes: null,
     };
 
-    const newSales = [sale, ...sales];
-    await persistSalesAndRecalc(newSales);
+    await persistSalesAndRecalc([sale, ...sales]);
     Alert.alert("Ok", "Venda registrada!");
   };
 
   /** ===== Exportar CSV ===== */
-  const monthSalesVendas = useMemo(() => {
-    return sales.filter((s) => {
-      const d = new Date(s.dateISO);
-      const okMY = d.getMonth() + 1 === month && d.getFullYear() === year;
-      const okProvider = providerFilterVendas === "all" ? true : s.providerId === providerFilterVendas;
-      return okMY && okProvider;
-    });
-  }, [sales, month, year, providerFilterVendas]);
-
   const handleExportCSV = async () => {
-    if (monthSalesVendas.length === 0) return Alert.alert("Nada para exportar", "Não há vendas no mês/ano selecionados.");
+    if (sales.length === 0) return Alert.alert("Nada para exportar", "Registre ao menos uma venda.");
 
     const header = [
       "ID",
@@ -865,7 +1003,7 @@ export default function App() {
       "Observações",
     ];
 
-    const rows = monthSalesVendas.map((s) => {
+    const rows = sales.map((s) => {
       const d = new Date(s.dateISO);
       const face = (s.faceCents || 0) / 100;
       const va = (s.vaCents || 0) / 100;
@@ -923,17 +1061,28 @@ export default function App() {
     }
   };
 
-  /** ===== Filtros e totais ===== */
+  /** ===== Filtros & Totais ===== */
+  const monthSalesVendas = useMemo(() => {
+    return sales.filter((s) => {
+      const d = new Date(s.dateISO);
+      const okMY = d.getMonth() + 1 === month && d.getFullYear() === year;
+      const okProvider = providerFilterVendas === "all" ? true : s.providerId === providerFilterVendas;
+      return okMY && okProvider;
+    });
+  }, [sales, month, year, providerFilterVendas]);
+
   const totalsVendas = useMemo(() => {
     let totalFace = 0,
       totalFee = 0,
       totalProfit = 0;
+
     monthSalesVendas.forEach((s) => {
       const face = (s.faceCents || 0) / 100;
       totalFace += face;
       totalFee += face * s.salePct;
       totalProfit += face * (s.salePct - s.retentionPct);
     });
+
     const vendido = soldBaseVendas === "face" ? totalFace : totalFee;
     return { vendido, totalFace, totalFee, totalProfit };
   }, [monthSalesVendas, soldBaseVendas]);
@@ -943,17 +1092,12 @@ export default function App() {
     sales.forEach((s) => {
       if (s.paid && s.paidAtISO) {
         const d = new Date(s.paidAtISO);
-        if (d.getMonth() + 1 === month && d.getFullYear() === year) {
-          tot += (s.paidAmountCents || 0) / 100;
-        }
+        if (d.getMonth() + 1 === month && d.getFullYear() === year) tot += (s.paidAmountCents || 0) / 100;
       }
     });
     return tot;
   }, [sales, month, year]);
 
-  const monthSalesCadastro = monthSalesVendas;
-
-  /** ===== Resumo ===== */
   const monthSalesResumo = useMemo(() => {
     return sales.filter((s) => {
       const d = new Date(s.dateISO);
@@ -982,9 +1126,7 @@ export default function App() {
     sales.forEach((s) => {
       if (s.paid && s.paidAtISO) {
         const d = new Date(s.paidAtISO);
-        if (d.getMonth() + 1 === currentMonth && d.getFullYear() === currentYear) {
-          tot += (s.paidAmountCents || 0) / 100;
-        }
+        if (d.getMonth() + 1 === currentMonth && d.getFullYear() === currentYear) tot += (s.paidAmountCents || 0) / 100;
       }
     });
     return tot;
@@ -996,6 +1138,7 @@ export default function App() {
       const d = new Date(s.dateISO);
       if (d.getFullYear() !== currentYear) return;
       if (providerFilterResumo !== "all" && s.providerId !== providerFilterResumo) return;
+
       const face = (s.faceCents || 0) / 100;
       arr[d.getMonth()] += face * (s.salePct - s.retentionPct);
     });
@@ -1003,7 +1146,6 @@ export default function App() {
   }, [sales, currentYear, providerFilterResumo]);
 
   /** ===== Nota (texto) ===== */
-  const getClientNameFromSaleSafe = (s) => getClientNameFromSale(s) || "—";
   const shareNota = async (s) => {
     const d = new Date(s.dateISO);
     const face = (s.faceCents || 0) / 100;
@@ -1012,7 +1154,7 @@ export default function App() {
     const fee = face * s.salePct;
     const payoff = face - fee;
     const profit = face * (s.salePct - s.retentionPct);
-    const cliente = getClientNameFromSaleSafe(s);
+    const cliente = getClientNameFromSale(s) || "—";
     const mes = MONTHS[d.getMonth()];
     const data = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
 
@@ -1042,6 +1184,7 @@ Provedor: ${providerName(s.providerId)}`;
       URL.revokeObjectURL(url);
       return;
     }
+
     const uri = FileSystem.documentDirectory + `nota-${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${s.id}.txt`;
     await FileSystem.writeAsStringAsync(uri, txt);
     try {
@@ -1072,18 +1215,22 @@ Provedor: ${providerName(s.providerId)}`;
     setEditSale(null);
   };
 
-  /** ===== Marcar Pago ===== */
+  /** ===== Marcar pago ===== */
   const openMarkPaidModal = (s) => {
     setMarkPaidSale(s);
-    const expected = expectedPayoutCentsFromSale(s);
-    setPaidAmountCents(expected);
+
+    const face = (s.faceCents || 0) / 100;
+    const fee = face * s.salePct;
+    const payout = Math.round((face - fee) * 100);
+
+    setPaidAmountCents(payout);
     setPaidMethod("pix");
     setPaidNotes("");
   };
-
   const confirmPaid = async () => {
     if (!markPaidSale) return;
     const s = markPaidSale;
+
     const idx = sales.findIndex((x) => x.id === s.id);
     if (idx < 0) return setMarkPaidSale(null);
 
@@ -1096,7 +1243,6 @@ Provedor: ${providerName(s.providerId)}`;
     await persistSalesAndRecalc(newSales);
     setMarkPaidSale(null);
   };
-
   const undoPaid = async (id) => {
     const idx = sales.findIndex((x) => x.id === id);
     if (idx < 0) return;
@@ -1110,20 +1256,24 @@ Provedor: ${providerName(s.providerId)}`;
     await persistSalesAndRecalc(arr);
   };
 
+  /** ===== Excluir venda ===== */
+  const handleDeleteSale = async (id) => {
+    await persistSalesAndRecalc(sales.filter((x) => x.id !== id));
+  };
+
   /** ===== Excluir cliente ===== */
   const openConfirmDeleteClient = (client) => setConfirmDeleteClient(client);
   const cancelDeleteClient = () => setConfirmDeleteClient(null);
   const doDeleteClient = async () => {
     const client = confirmDeleteClient;
     if (!client) return;
-    const clientIdToDelete = client.id;
 
+    const clientIdToDelete = client.id;
     const newClients = clients.filter((c) => c.id !== clientIdToDelete);
     const newSales = sales.map((s) => (s.clientId === clientIdToDelete ? { ...s, clientId: null } : s));
 
     if (clientId === clientIdToDelete) setClientId("none");
 
-    // salva vendas + recalcula clientes já sem o cliente excluído
     await persistSalesAndRecalc(newSales, newClients);
     setConfirmDeleteClient(null);
   };
@@ -1139,14 +1289,14 @@ Provedor: ${providerName(s.providerId)}`;
     setEditCliProviderId(c.defaultProviderId || PROVIDERS[0].id);
   };
   const cancelEditClient = () => setEditClient(null);
-
   const saveEditClient = async () => {
     if (!editClient) return;
+
     const id = editClient.id;
     const name = (editCliName || "").trim();
     if (!name) return Alert.alert("Atenção", "Informe o nome do cliente.");
 
-    const updated = clients.map((c) =>
+    const updatedBase = clients.map((c) =>
       c.id === id
         ? {
             ...c,
@@ -1159,34 +1309,16 @@ Provedor: ${providerName(s.providerId)}`;
           }
         : c
     );
-    await persistClients(updated);
+
+    const recalced = recalcClientAggregates(updatedBase, sales);
+    await persistClients(recalced);
 
     if (clientId === id) setProviderId(editCliProviderId);
     setEditClient(null);
   };
 
-  /** ===== Vendas Tab (componente) ===== */
-  function VendasTab({
-    month,
-    setMonth,
-    year,
-    setYear,
-    availableYears,
-    providerFilterVendas,
-    setProviderFilterVendas,
-    soldBaseVendas,
-    setSoldBaseVendas,
-    totalsVendas,
-    monthSalesVendas,
-    transferredVendas,
-    handleExportCSV,
-    shareNota,
-    openEdit,
-    handleDelete,
-    openMarkPaidModal,
-    undoPaid,
-    getClientNameFromSale,
-  }) {
+  /** ===== Vendas Tab ===== */
+  function VendasTab() {
     return (
       <FlatList
         ListHeaderComponent={
@@ -1234,7 +1366,6 @@ Provedor: ${providerName(s.providerId)}`;
               <Card title="Lucro no mês" value={currencyBR(totalsVendas.totalProfit)} />
               <Card title="Transferido no mês" value={currencyBR(transferredVendas)} />
             </View>
-
             <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 8 }}>
               (Face: {currencyBR(totalsVendas.totalFace)} · Cobrado: {currencyBR(totalsVendas.totalFee)})
             </Text>
@@ -1243,7 +1374,9 @@ Provedor: ${providerName(s.providerId)}`;
               <SecondaryButton title={`Exportar CSV (${String(year)}-${pad2(month)})`} onPress={handleExportCSV} />
             </View>
 
-            <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700", marginTop: 16 }}>Vendas do mês selecionado</Text>
+            <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700", marginTop: 16 }}>
+              Vendas do mês selecionado
+            </Text>
           </View>
         }
         data={monthSalesVendas}
@@ -1258,7 +1391,7 @@ Provedor: ${providerName(s.providerId)}`;
           const profit = face * (s.salePct - s.retentionPct);
           const time = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-          const clientDisp = s.clientName || (getClientNameFromSale ? getClientNameFromSale(s) : "") || "";
+          const clientDisp = s.clientName || getClientNameFromSale(s) || "";
 
           return (
             <View
@@ -1300,16 +1433,7 @@ Provedor: ${providerName(s.providerId)}`;
                 </Text>
               )}
 
-              <View
-                style={{
-                  marginTop: 6,
-                  flexDirection: "row",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: 8,
-                }}
-              >
+              <View style={{ marginTop: 6, flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
                 <Text style={{ color: "#7ee787" }}>Lucro: {currencyBR(profit)}</Text>
 
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -1343,7 +1467,7 @@ Provedor: ${providerName(s.providerId)}`;
                     }}
                   >
                     <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>Gerar nota</Text>
-                  </TouchableOpacity>
+                    </TouchableOpacity>
 
                   <TouchableOpacity
                     onPress={() => openEdit(s)}
@@ -1353,7 +1477,7 @@ Provedor: ${providerName(s.providerId)}`;
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    onPress={() => handleDelete(s.id)}
+                    onPress={() => handleDeleteSale(s.id)}
                     style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#dc2626", borderRadius: 8 }}
                   >
                     <Text style={{ color: "#fff", fontWeight: "700" }}>Apagar</Text>
@@ -1373,16 +1497,46 @@ Provedor: ${providerName(s.providerId)}`;
     );
   }
 
-  /** ===== Handlers simples ===== */
-  const handleDelete = async (id) => {
-    const newArr = sales.filter((x) => x.id !== id);
-    await persistSalesAndRecalc(newArr);
-  };
+  /** ===== Se ainda não checou auth ===== */
+  if (!authChecked) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220", justifyContent: "center", alignItems: "center" }}>
+        <Text style={{ color: "#9fb3c8" }}>Carregando...</Text>
+      </SafeAreaView>
+    );
+  }
 
-  /** ===== UI principal ===== */
+  /** ===== Se não logado: Login ===== */
+  if (!isLogged) {
+    return <LoginScreen onLogin={() => setIsLogged(true)} />;
+  }
+
+  /** ===== UI principal (logado) ===== */
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220" }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        {/* Top bar + Logout */}
+        <View
+          style={{
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            borderBottomWidth: 1,
+            borderBottomColor: "#1f2a44",
+            backgroundColor: "#0b1220",
+          }}
+        >
+          <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>VR Vendas</Text>
+          <TouchableOpacity
+            onPress={handleLogout}
+            style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#dc2626", borderRadius: 10 }}
+          >
+            <Text style={{ color: "#fff", fontWeight: "800" }}>Sair</Text>
+          </TouchableOpacity>
+        </View>
+
         {/* Tabs */}
         <View
           style={{
@@ -1423,7 +1577,6 @@ Provedor: ${providerName(s.providerId)}`;
           <ScrollView contentContainerStyle={{ padding: 16 }}>
             <Text style={{ color: "#fff", fontSize: 22, fontWeight: "700", marginBottom: 8 }}>Cadastrar venda</Text>
 
-            {/* Cliente + Provedor */}
             <Select label="Cliente" value={clientId} onChange={(v) => setClientId(String(v))} options={clientsOptions} />
             <View style={{ marginTop: 10 }}>
               <Select
@@ -1437,10 +1590,8 @@ Provedor: ${providerName(s.providerId)}`;
               />
             </View>
 
-            {/* VA e VR */}
             <MoneyInput label="VA (R$)" valueCents={vaCents} onChangeCents={setVaCents} />
             <MoneyInput label="VR (R$)" valueCents={vrCents} onChangeCents={setVrCents} />
-            {/* Campo Face fallback */}
             <MoneyInput label="Valor (Face) — fallback" valueCents={faceCents} onChangeCents={setFaceCents} />
             <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 4 }}>
               O sistema usará <Text style={{ fontWeight: "700" }}>VA+VR</Text> se algum deles for maior que zero; caso
@@ -1456,33 +1607,13 @@ Provedor: ${providerName(s.providerId)}`;
               right="%"
             />
 
-            <View style={{ marginTop: 8 }}>
-              {(() => {
-                const face = faceCentsToUse / 100;
-                const salePct = pctStrToFloat(salePctStr);
-                const payoff = Math.max(0, face - face * salePct);
-                return (
-                  <Text style={{ color: "#dbe7ff" }}>
-                    Pagar ao cliente (estimado): <Text style={{ fontWeight: "700" }}>{currencyBR(payoff)}</Text>
-                  </Text>
-                );
-              })()}
-            </View>
-
             <Text style={{ color: "#9fb3c8", marginTop: 12, marginBottom: 6 }}>Data e hora da venda</Text>
             <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
               <Select label="Dia" value={selDay} onChange={(v) => setSelDay(Number(v))} options={dayOptions} style={{ minWidth: 110 }} />
               <Select label="Mês" value={selMonth} onChange={(v) => setSelMonth(Number(v))} options={monthOptions} style={{ minWidth: 140 }} />
               <Select label="Ano" value={selYear} onChange={(v) => setSelYear(Number(v))} options={yearOptions} style={{ minWidth: 130 }} />
               <Select label="Hora" value={selHour} onChange={(v) => setSelHour(Number(v))} options={hourOptions} style={{ minWidth: 110 }} disabled={useNowTime} />
-              <Select
-                label="Min"
-                value={selMinute}
-                onChange={(v) => setSelMinute(Number(v))}
-                options={minuteOptions}
-                style={{ minWidth: 110 }}
-                disabled={useNowTime}
-              />
+              <Select label="Min" value={selMinute} onChange={(v) => setSelMinute(Number(v))} options={minuteOptions} style={{ minWidth: 110 }} disabled={useNowTime} />
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8 }}>
               <Switch value={useNowTime} onValueChange={setUseNowTime} />
@@ -1492,57 +1623,6 @@ Provedor: ${providerName(s.providerId)}`;
             <View style={{ flexDirection: "row", gap: 12, marginTop: 12 }}>
               <PrimaryButton title="Adicionar venda" onPress={handleAddSale} />
             </View>
-
-            {/* Espelho somente leitura */}
-            <Text style={{ color: "#fff", fontSize: 18, fontWeight: "700", marginTop: 20 }}>
-              Vendas do mês selecionado — {MONTHS[month - 1]}/{year}
-            </Text>
-
-            {monthSalesCadastro.length === 0 ? (
-              <Text style={{ color: "#9fb3c8", marginTop: 8 }}>Nenhuma venda cadastrada neste mês.</Text>
-            ) : null}
-
-            {monthSalesCadastro.map((s) => {
-              const d = new Date(s.dateISO);
-              const face = (s.faceCents || 0) / 100;
-              const va = (s.vaCents || 0) / 100;
-              const vr = (s.vrCents || 0) / 100;
-              const profit = face * (s.salePct - s.retentionPct);
-              const fee = face * s.salePct;
-              const payout = face - fee;
-              const time = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-              const cli = getClientNameFromSale(s);
-
-              return (
-                <View
-                  key={s.id}
-                  style={{
-                    marginTop: 10,
-                    backgroundColor: "#121a2a",
-                    padding: 12,
-                    borderRadius: 12,
-                    borderColor: "#1f2a44",
-                    borderWidth: 1,
-                  }}
-                >
-                  <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>
-                    {(cli ? cli + " • " : "") + providerName(s.providerId)} — {d.toLocaleDateString("pt-BR")} {time}
-                  </Text>
-                  {va > 0 || vr > 0 ? (
-                    <Text style={{ color: "#9fb3c8" }}>
-                      VA: {currencyBR(va)} · VR: {currencyBR(vr)} · Face: {currencyBR(face)}
-                    </Text>
-                  ) : (
-                    <Text style={{ color: "#9fb3c8" }}>Face: {currencyBR(face)}</Text>
-                  )}
-                  <Text style={{ color: "#9fb3c8" }}>
-                    Venda: {(s.salePct * 100).toFixed(2)}% · Retenção: {(s.retentionPct * 100).toFixed(2)}%
-                  </Text>
-                  <Text style={{ color: "#dbe7ff", marginTop: 4 }}>Pagar ao cliente: {currencyBR(payout)}</Text>
-                  <Text style={{ color: "#7ee787" }}>Lucro: {currencyBR(profit)}</Text>
-                </View>
-              );
-            })}
           </ScrollView>
         ) : tab === "resumo" ? (
           <ScrollView contentContainerStyle={{ padding: 16 }}>
@@ -1585,33 +1665,11 @@ Provedor: ${providerName(s.providerId)}`;
             />
           </ScrollView>
         ) : tab === "vendas" ? (
-          <VendasTab
-            month={month}
-            setMonth={setMonth}
-            year={year}
-            setYear={setYear}
-            availableYears={availableYears}
-            providerFilterVendas={providerFilterVendas}
-            setProviderFilterVendas={setProviderFilterVendas}
-            soldBaseVendas={soldBaseVendas}
-            setSoldBaseVendas={setSoldBaseVendas}
-            totalsVendas={totalsVendas}
-            monthSalesVendas={monthSalesVendas}
-            transferredVendas={transferredVendas}
-            handleExportCSV={handleExportCSV}
-            shareNota={shareNota}
-            openEdit={openEdit}
-            handleDelete={handleDelete}
-            openMarkPaidModal={openMarkPaidModal}
-            undoPaid={undoPaid}
-            getClientNameFromSale={getClientNameFromSale}
-          />
+          <VendasTab />
         ) : (
-          // CLIENTES
           <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="always">
             <Text style={{ color: "#fff", fontSize: 22, fontWeight: "700", marginBottom: 8 }}>Clientes</Text>
 
-            {/* Cadastro de cliente */}
             <LabeledInput
               label="Nome completo"
               value={cliName}
@@ -1635,13 +1693,9 @@ Provedor: ${providerName(s.providerId)}`;
                 { label: "Chave aleatória", value: "random" },
               ]}
             />
-            <LabeledInput
-              label="Chave PIX"
-              value={cliPixKey}
-              onChangeText={setCliPixKey}
-              placeholder="ex.: 123.456.789-00 / email@dominio.com"
-              keyboardType={kb()}
-            />
+
+            <PixKeyInput label="Chave PIX" pixType={cliPixType} value={cliPixKey} onChange={setCliPixKey} />
+
             <Select
               label="Provedor padrão"
               value={cliProviderId}
@@ -1654,8 +1708,6 @@ Provedor: ${providerName(s.providerId)}`;
             </View>
 
             <Text style={{ color: "#fff", fontSize: 18, fontWeight: "700", marginTop: 20 }}>Lista de clientes</Text>
-
-            {clients.length === 0 ? <Text style={{ color: "#9fb3c8", marginTop: 8 }}>Nenhum cliente cadastrado.</Text> : null}
 
             {clients.map((c) => (
               <View
@@ -1702,6 +1754,7 @@ Provedor: ${providerName(s.providerId)}`;
               style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>Editar venda</Text>
+
               {editSale && (
                 <>
                   <MoneyInput
@@ -1879,6 +1932,7 @@ Provedor: ${providerName(s.providerId)}`;
                   keyboardType={kb()}
                   autoCapitalize="words"
                 />
+
                 <PhoneInput label="Telefone" value={editCliPhone} onChange={setEditCliPhone} />
                 <CpfInput label="CPF" value={editCliCpf} onChange={setEditCliCpf} />
 
@@ -1895,12 +1949,11 @@ Provedor: ${providerName(s.providerId)}`;
                   ]}
                 />
 
-                <LabeledInput
+                <PixKeyInput
                   label="Chave PIX"
+                  pixType={editCliPixType}
                   value={editCliPixKey}
-                  onChangeText={setEditCliPixKey}
-                  placeholder="ex.: 123.456.789-00 / email@dominio.com"
-                  keyboardType={kb()}
+                  onChange={setEditCliPixKey}
                 />
 
                 <Select
