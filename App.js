@@ -13,6 +13,7 @@ import {
   TouchableOpacity,
   View,
   Modal,
+  useWindowDimensions,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from "expo-file-system";
@@ -47,15 +48,17 @@ async function saveUsers(users) {
   await AsyncStorage.setItem(STORAGE_USERS, JSON.stringify(users));
 }
 
+/**
+ * Garante que sempre existe pelo menos 1 usuário
+ * e que o admin exista.
+ */
 async function ensureSeedUser() {
   const current = await loadUsers();
   const hasAdmin = current.some((u) => normalizeUsername(u.username) === "admin");
+
   if (current.length === 0 || !hasAdmin) {
     const admin = seedAdminUser();
-    const next = [
-      admin,
-      ...current.filter((u) => normalizeUsername(u.username) !== "admin"),
-    ];
+    const next = [admin, ...current.filter((u) => normalizeUsername(u.username) !== "admin")];
     await saveUsers(next);
     return next;
   }
@@ -678,6 +681,9 @@ function recalcClientAggregates(clientsArr, salesArr) {
  *  LOGIN SCREEN (MULTI-USUÁRIOS)
  *  ========================= */
 function LoginScreen({ onLogin }) {
+  const { width, height } = useWindowDimensions();
+  const isMobile = width < 520;
+
   const [users, setUsers] = useState([]);
   const [selectedUserId, setSelectedUserId] = useState(null);
 
@@ -791,96 +797,85 @@ function LoginScreen({ onLogin }) {
     Alert.alert("Ok", "Senha alterada!");
   };
 
-/** ===== EXCLUSÃO FORÇADA (robusta) ===== */
-const handleDeleteUser = async () => {
-  try {
-    if (!selectedUserId) {
-      Alert.alert("Atenção", "Selecione um usuário para excluir.");
-      return;
-    }
-
-    const current = await loadUsers();
-    const userToDelete = current.find((u) => u.id === selectedUserId);
-
-    if (!userToDelete) {
-      Alert.alert("Erro", "Usuário não encontrado.");
-      return;
-    }
-
-    // Remove por ID (forçado)
-    const updated = current.filter((u) => u.id !== selectedUserId);
-    await saveUsers(updated);
-
-    // Se a sessão estava apontando pro usuário apagado, limpa
-    const rawSession = await AsyncStorage.getItem(AUTH_SESSION_KEY);
-    if (rawSession) {
-      const sess = JSON.parse(rawSession);
-      if (
-        sess?.username &&
-        normalizeUsername(sess.username) === normalizeUsername(userToDelete.username)
-      ) {
-        await AsyncStorage.removeItem(AUTH_SESSION_KEY);
+  /** ===== EXCLUSÃO FORÇADA (robusta) ===== */
+  const handleDeleteUser = async () => {
+    try {
+      if (!selectedUserId) {
+        Alert.alert("Atenção", "Selecione um usuário para excluir.");
+        return;
       }
+
+      const current = await loadUsers();
+      const userToDelete = current.find((u) => u.id === selectedUserId);
+
+      if (!userToDelete) {
+        Alert.alert("Erro", "Usuário não encontrado.");
+        return;
+      }
+
+      // Remove por ID (forçado)
+      const updated = current.filter((u) => u.id !== selectedUserId);
+      await saveUsers(updated);
+
+      // Se a sessão estava apontando pro usuário apagado, limpa
+      const rawSession = await AsyncStorage.getItem(AUTH_SESSION_KEY);
+      if (rawSession) {
+        const sess = JSON.parse(rawSession);
+        if (sess?.username && normalizeUsername(sess.username) === normalizeUsername(userToDelete.username)) {
+          await AsyncStorage.removeItem(AUTH_SESSION_KEY);
+        }
+      }
+
+      // ✅ garante admin sempre
+      await ensureSeedUser();
+      const finalUsers = await loadUsers();
+
+      setUsers(finalUsers);
+      setSelectedUserId(finalUsers[0]?.id ?? null);
+      setOpenDelete(false);
+      setPass("");
+
+      if (updated.length === 0) {
+        Alert.alert("Usuário excluído", "Você removeu todos. O sistema recriou admin/1234 para manter o acesso.");
+      } else if (normalizeUsername(userToDelete.username) === "admin") {
+        Alert.alert("Admin excluído", "O sistema recriou admin/1234 para manter o acesso.");
+      } else {
+        Alert.alert("Ok", "Usuário excluído!");
+      }
+    } catch (e) {
+      Alert.alert("Erro", "Falha ao excluir usuário.");
     }
-
-    // ✅ GARANTE QUE SEMPRE EXISTE ADMIN
-    // (mesmo se apagar todos, ou se apagar só o admin)
-    const ensured = await ensureSeedUser(); // essa função lê do storage e recria se precisar
-
-    // Recarrega a lista final do storage (mais confiável)
-    const finalUsers = await loadUsers();
-
-    // Atualiza UI
-    setUsers(finalUsers);
-    setSelectedUserId(finalUsers[0]?.id ?? null);
-    setOpenDelete(false);
-    setPass("");
-
-    // Mensagem adequada
-    const hadToRecreateAdmin =
-      !finalUsers.some((u) => normalizeUsername(u.username) === "admin");
-
-    // Se por algum motivo ainda não apareceu admin, força agora (último fallback)
-    if (finalUsers.length === 0 || hadToRecreateAdmin) {
-      // ensureSeedUser já deveria ter resolvido; mas se algo bugou, garantimos
-      const admin = seedAdminUser();
-      await saveUsers([admin]);
-      const forced = await loadUsers();
-      setUsers(forced);
-      setSelectedUserId(forced[0]?.id ?? null);
-
-      Alert.alert(
-        "Usuários atualizados",
-        "O sistema recriou admin/1234 para manter o acesso."
-      );
-      return;
-    }
-
-    // Se removeu todos de fato (antes do seed), avisa
-    if (updated.length === 0) {
-      Alert.alert(
-        "Usuário excluído",
-        "Você removeu todos os usuários. O sistema recriou admin/1234 para manter o acesso."
-      );
-    } else {
-      Alert.alert("Ok", "Usuário excluído!");
-    }
-  } catch (e) {
-    Alert.alert("Erro", "Falha ao excluir usuário.");
-  }
-};
+  };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220" }}>
+    <SafeAreaView
+      style={{
+        flex: 1,
+        backgroundColor: "#0B1220",
+        ...(Platform.OS === "web" ? { minHeight: "100vh" } : null),
+      }}
+    >
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 18 }}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{
+            minHeight: height,
+            justifyContent: "center",
+            paddingHorizontal: isMobile ? 12 : 18,
+            paddingVertical: isMobile ? 14 : 18,
+          }}
+        >
           <View
             style={{
+              width: "100%",
+              maxWidth: 520,
+              alignSelf: "center",
+
               backgroundColor: "#0f172a",
               borderWidth: 1,
               borderColor: "#1f2a44",
               borderRadius: 18,
-              padding: 16,
+              padding: isMobile ? 14 : 16,
             }}
           >
             <Text style={{ color: "#fff", fontSize: 22, fontWeight: "800" }}>VR Vendas</Text>
@@ -924,7 +919,7 @@ const handleDeleteUser = async () => {
               <PrimaryButton title="Entrar" onPress={doLogin} />
             </View>
 
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+            <View style={{ flexDirection: isMobile ? "column" : "row", gap: 10, marginTop: 10 }}>
               <SecondaryButton
                 title="Novo usuário"
                 onPress={() => {
@@ -944,7 +939,7 @@ const handleDeleteUser = async () => {
               />
             </View>
 
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+            <View style={{ flexDirection: isMobile ? "column" : "row", gap: 10, marginTop: 10 }}>
               <DangerButton title="Excluir usuário" onPress={() => setOpenDelete(true)} />
               <SecondaryButton title="Recarregar" onPress={refreshUsers} />
             </View>
@@ -970,6 +965,9 @@ const handleDeleteUser = async () => {
                 borderRadius: 16,
                 padding: 12,
                 maxHeight: "75%",
+                width: "100%",
+                maxWidth: 520,
+                alignSelf: "center",
               }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>
@@ -1018,29 +1016,23 @@ const handleDeleteUser = async () => {
           >
             <Pressable
               onPress={() => {}}
-              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
+              style={{
+                backgroundColor: "#0b1220",
+                borderWidth: 1,
+                borderColor: "#28334d",
+                borderRadius: 16,
+                padding: 16,
+                width: "100%",
+                maxWidth: 520,
+                alignSelf: "center",
+              }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>Novo usuário</Text>
 
-              <LabeledInput
-                label="Usuário"
-                value={newUser}
-                onChangeText={setNewUser}
-                placeholder="ex.: gerente"
-                keyboardType={kb()}
-                autoCapitalize="none"
-              />
-              <LabeledInput
-                label="Senha"
-                value={newPass}
-                onChangeText={setNewPass}
-                placeholder="••••"
-                keyboardType={kb()}
-                autoCapitalize="none"
-                secure
-              />
+              <LabeledInput label="Usuário" value={newUser} onChangeText={setNewUser} placeholder="ex.: gerente" keyboardType={kb()} />
+              <LabeledInput label="Senha" value={newPass} onChangeText={setNewPass} placeholder="••••" keyboardType={kb()} secure />
 
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+              <View style={{ flexDirection: isMobile ? "column" : "row", gap: 10, marginTop: 14 }}>
                 <PrimaryButton title="Criar" onPress={handleAddUser} />
                 <SecondaryButton title="Cancelar" onPress={() => setOpenAdd(false)} />
               </View>
@@ -1056,41 +1048,33 @@ const handleDeleteUser = async () => {
           >
             <Pressable
               onPress={() => {}}
-              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
+              style={{
+                backgroundColor: "#0b1220",
+                borderWidth: 1,
+                borderColor: "#28334d",
+                borderRadius: 16,
+                padding: 16,
+                width: "100%",
+                maxWidth: 520,
+                alignSelf: "center",
+              }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>
                 Trocar senha ({selectedUserObj?.username || "—"})
               </Text>
 
-              <LabeledInput
-                label="Senha atual"
-                value={curPass}
-                onChangeText={setCurPass}
-                placeholder="••••"
-                keyboardType={kb()}
-                autoCapitalize="none"
-                secure
-              />
-              <LabeledInput
-                label="Nova senha"
-                value={nextPass}
-                onChangeText={setNextPass}
-                placeholder="••••"
-                keyboardType={kb()}
-                autoCapitalize="none"
-                secure
-              />
+              <LabeledInput label="Senha atual" value={curPass} onChangeText={setCurPass} placeholder="••••" keyboardType={kb()} secure />
+              <LabeledInput label="Nova senha" value={nextPass} onChangeText={setNextPass} placeholder="••••" keyboardType={kb()} secure />
               <LabeledInput
                 label="Confirmar nova senha"
                 value={nextPass2}
                 onChangeText={setNextPass2}
                 placeholder="••••"
                 keyboardType={kb()}
-                autoCapitalize="none"
                 secure
               />
 
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+              <View style={{ flexDirection: isMobile ? "column" : "row", gap: 10, marginTop: 14 }}>
                 <PrimaryButton title="Salvar" onPress={handleChangePassword} />
                 <SecondaryButton title="Cancelar" onPress={() => setOpenChange(false)} />
               </View>
@@ -1098,7 +1082,7 @@ const handleDeleteUser = async () => {
           </Pressable>
         </Modal>
 
-        {/* Modal: Excluir usuário (FORÇADO) */}
+        {/* Modal: Excluir usuário */}
         <Modal visible={openDelete} transparent animationType="fade" onRequestClose={() => setOpenDelete(false)}>
           <Pressable
             onPress={() => setOpenDelete(false)}
@@ -1106,16 +1090,25 @@ const handleDeleteUser = async () => {
           >
             <Pressable
               onPress={() => {}}
-              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
+              style={{
+                backgroundColor: "#0b1220",
+                borderWidth: 1,
+                borderColor: "#28334d",
+                borderRadius: 16,
+                padding: 16,
+                width: "100%",
+                maxWidth: 520,
+                alignSelf: "center",
+              }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16 }}>Excluir usuário</Text>
               <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
                 Tem certeza que deseja excluir{" "}
                 <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>{selectedUserObj?.username || "—"}</Text>?
-                {"\n"}(Exclusão é forçada por ID; se apagar todos, recria admin/1234.)
+                {"\n"}(Se apagar todos, recria admin/1234.)
               </Text>
 
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
+              <View style={{ flexDirection: isMobile ? "column" : "row", gap: 10, marginTop: 16 }}>
                 <SecondaryButton title="Cancelar" onPress={() => setOpenDelete(false)} />
                 <DangerButton title="Excluir" onPress={handleDeleteUser} />
               </View>
@@ -1142,7 +1135,7 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        // garante que existe pelo menos admin
+        // garante admin sempre
         const users = await ensureSeedUser();
 
         // valida sessão
@@ -1853,8 +1846,8 @@ Provedor: ${providerName(s.providerId)}`;
 
               {s.paid && (
                 <Text style={{ color: "#9fb3c8", marginTop: 2 }}>
-                  Pago {s.paidAmountCents != null ? `(${currencyBR((s.paidAmountCents || 0) / 100)}) ` : ""}
-                  em {new Date(s.paidAtISO).toLocaleDateString("pt-BR")}
+                  Pago {s.paidAmountCents != null ? `(${currencyBR((s.paidAmountCents || 0) / 100)}) ` : ""}em{" "}
+                  {new Date(s.paidAtISO).toLocaleDateString("pt-BR")}
                   {s.paidMethod ? ` • ${s.paidMethod.toUpperCase()}` : ""}
                   {s.paidNotes ? ` — ${s.paidNotes}` : ""}
                 </Text>
@@ -2195,21 +2188,9 @@ Provedor: ${providerName(s.providerId)}`;
 
               {editSale && (
                 <>
-                  <MoneyInput
-                    label="VA (R$)"
-                    valueCents={editSale.vaCents || 0}
-                    onChangeCents={(c) => setEditSale({ ...editSale, vaCents: c })}
-                  />
-                  <MoneyInput
-                    label="VR (R$)"
-                    valueCents={editSale.vrCents || 0}
-                    onChangeCents={(c) => setEditSale({ ...editSale, vrCents: c })}
-                  />
-                  <MoneyInput
-                    label="Valor (Face) — fallback"
-                    valueCents={editSale.faceCents || 0}
-                    onChangeCents={(c) => setEditSale({ ...editSale, faceCents: c })}
-                  />
+                  <MoneyInput label="VA (R$)" valueCents={editSale.vaCents || 0} onChangeCents={(c) => setEditSale({ ...editSale, vaCents: c })} />
+                  <MoneyInput label="VR (R$)" valueCents={editSale.vrCents || 0} onChangeCents={(c) => setEditSale({ ...editSale, vrCents: c })} />
+                  <MoneyInput label="Valor (Face) — fallback" valueCents={editSale.faceCents || 0} onChangeCents={(c) => setEditSale({ ...editSale, faceCents: c })} />
 
                   <View style={{ marginTop: 10 }}>
                     <Text style={{ color: "#9fb3c8", marginBottom: 6 }}>% de venda</Text>
@@ -2262,9 +2243,7 @@ Provedor: ${providerName(s.providerId)}`;
               onPress={() => {}}
               style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
             >
-              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>
-                Marcar pagamento ao cliente
-              </Text>
+              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>Marcar pagamento ao cliente</Text>
 
               <MoneyInput label="Valor pago" valueCents={paidAmountCents || 0} onChangeCents={setPaidAmountCents} />
 
@@ -2329,9 +2308,8 @@ Provedor: ${providerName(s.providerId)}`;
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16 }}>Excluir cliente</Text>
               <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
-                Tem certeza que deseja excluir{" "}
-                <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>{confirmDeleteClient?.name}</Text>? As vendas existentes
-                serão mantidas apenas sem vínculo com o cliente.
+                Tem certeza que deseja excluir <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>{confirmDeleteClient?.name}</Text>?
+                As vendas existentes serão mantidas apenas sem vínculo com o cliente.
               </Text>
 
               <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
@@ -2387,12 +2365,7 @@ Provedor: ${providerName(s.providerId)}`;
                   ]}
                 />
 
-                <PixKeyInput
-                  label="Chave PIX"
-                  pixType={editCliPixType}
-                  value={editCliPixKey}
-                  onChange={setEditCliPixKey}
-                />
+                <PixKeyInput label="Chave PIX" pixType={editCliPixType} value={editCliPixKey} onChange={setEditCliPixKey} />
 
                 <Select
                   label="Provedor padrão"
