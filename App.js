@@ -13,7 +13,6 @@ import {
   TouchableOpacity,
   View,
   Modal,
-  useWindowDimensions,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from "expo-file-system";
@@ -48,14 +47,9 @@ async function saveUsers(users) {
   await AsyncStorage.setItem(STORAGE_USERS, JSON.stringify(users));
 }
 
-/**
- * Garante que sempre existe pelo menos 1 usuário
- * e que o admin exista.
- */
 async function ensureSeedUser() {
   const current = await loadUsers();
   const hasAdmin = current.some((u) => normalizeUsername(u.username) === "admin");
-
   if (current.length === 0 || !hasAdmin) {
     const admin = seedAdminUser();
     const next = [admin, ...current.filter((u) => normalizeUsername(u.username) !== "admin")];
@@ -268,7 +262,10 @@ const maskCNPJ = (digits) => {
   return out;
 };
 const maskUUID = (input) => {
-  const only = String(input || "").toLowerCase().replace(/[^0-9a-f]/g, "").slice(0, 32);
+  const only = String(input || "")
+    .toLowerCase()
+    .replace(/[^0-9a-f]/g, "")
+    .slice(0, 32);
   const p1 = only.slice(0, 8);
   const p2 = only.slice(8, 12);
   const p3 = only.slice(12, 16);
@@ -510,9 +507,7 @@ function Select({ label, value, onChange, options, placeholder = "Selecione...",
                     backgroundColor: pressed ? "#121a2a" : "transparent",
                   })}
                 >
-                  <Text style={{ color: "#dbe7ff", fontWeight: opt.value === value ? "700" : "400" }}>
-                    {opt.label}
-                  </Text>
+                  <Text style={{ color: "#dbe7ff", fontWeight: opt.value === value ? "700" : "400" }}>{opt.label}</Text>
                 </Pressable>
               ))}
             </ScrollView>
@@ -681,9 +676,6 @@ function recalcClientAggregates(clientsArr, salesArr) {
  *  LOGIN SCREEN (MULTI-USUÁRIOS)
  *  ========================= */
 function LoginScreen({ onLogin }) {
-  const { width, height } = useWindowDimensions();
-  const isMobile = width < 520;
-
   const [users, setUsers] = useState([]);
   const [selectedUserId, setSelectedUserId] = useState(null);
 
@@ -826,19 +818,21 @@ function LoginScreen({ onLogin }) {
         }
       }
 
-      // ✅ garante admin sempre
+      // ✅ GARANTE QUE SEMPRE EXISTE ADMIN
       await ensureSeedUser();
+
+      // Recarrega a lista final do storage (mais confiável)
       const finalUsers = await loadUsers();
 
+      // Atualiza UI
       setUsers(finalUsers);
       setSelectedUserId(finalUsers[0]?.id ?? null);
       setOpenDelete(false);
       setPass("");
 
+      // Mensagem correta
       if (updated.length === 0) {
         Alert.alert("Usuário excluído", "Você removeu todos. O sistema recriou admin/1234 para manter o acesso.");
-      } else if (normalizeUsername(userToDelete.username) === "admin") {
-        Alert.alert("Admin excluído", "O sistema recriou admin/1234 para manter o acesso.");
       } else {
         Alert.alert("Ok", "Usuário excluído!");
       }
@@ -848,34 +842,16 @@ function LoginScreen({ onLogin }) {
   };
 
   return (
-    <SafeAreaView
-      style={{
-        flex: 1,
-        backgroundColor: "#0B1220",
-        ...(Platform.OS === "web" ? { minHeight: "100vh" } : null),
-      }}
-    >
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220" }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{
-            minHeight: height,
-            justifyContent: "center",
-            paddingHorizontal: isMobile ? 12 : 18,
-            paddingVertical: isMobile ? 14 : 18,
-          }}
-        >
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 18 }}>
           <View
             style={{
-              width: "100%",
-              maxWidth: 520,
-              alignSelf: "center",
-
               backgroundColor: "#0f172a",
               borderWidth: 1,
               borderColor: "#1f2a44",
               borderRadius: 18,
-              padding: isMobile ? 14 : 16,
+              padding: 16,
             }}
           >
             <Text style={{ color: "#fff", fontSize: 22, fontWeight: "800" }}>VR Vendas</Text>
@@ -919,7 +895,7 @@ function LoginScreen({ onLogin }) {
               <PrimaryButton title="Entrar" onPress={doLogin} />
             </View>
 
-            <View style={{ flexDirection: isMobile ? "column" : "row", gap: 10, marginTop: 10 }}>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
               <SecondaryButton
                 title="Novo usuário"
                 onPress={() => {
@@ -939,7 +915,7 @@ function LoginScreen({ onLogin }) {
               />
             </View>
 
-            <View style={{ flexDirection: isMobile ? "column" : "row", gap: 10, marginTop: 10 }}>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
               <DangerButton title="Excluir usuário" onPress={() => setOpenDelete(true)} />
               <SecondaryButton title="Recarregar" onPress={refreshUsers} />
             </View>
@@ -965,9 +941,6 @@ function LoginScreen({ onLogin }) {
                 borderRadius: 16,
                 padding: 12,
                 maxHeight: "75%",
-                width: "100%",
-                maxWidth: 520,
-                alignSelf: "center",
               }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>
@@ -1016,23 +989,29 @@ function LoginScreen({ onLogin }) {
           >
             <Pressable
               onPress={() => {}}
-              style={{
-                backgroundColor: "#0b1220",
-                borderWidth: 1,
-                borderColor: "#28334d",
-                borderRadius: 16,
-                padding: 16,
-                width: "100%",
-                maxWidth: 520,
-                alignSelf: "center",
-              }}
+              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>Novo usuário</Text>
 
-              <LabeledInput label="Usuário" value={newUser} onChangeText={setNewUser} placeholder="ex.: gerente" keyboardType={kb()} />
-              <LabeledInput label="Senha" value={newPass} onChangeText={setNewPass} placeholder="••••" keyboardType={kb()} secure />
+              <LabeledInput
+                label="Usuário"
+                value={newUser}
+                onChangeText={setNewUser}
+                placeholder="ex.: gerente"
+                keyboardType={kb()}
+                autoCapitalize="none"
+              />
+              <LabeledInput
+                label="Senha"
+                value={newPass}
+                onChangeText={setNewPass}
+                placeholder="••••"
+                keyboardType={kb()}
+                autoCapitalize="none"
+                secure
+              />
 
-              <View style={{ flexDirection: isMobile ? "column" : "row", gap: 10, marginTop: 14 }}>
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
                 <PrimaryButton title="Criar" onPress={handleAddUser} />
                 <SecondaryButton title="Cancelar" onPress={() => setOpenAdd(false)} />
               </View>
@@ -1048,33 +1027,41 @@ function LoginScreen({ onLogin }) {
           >
             <Pressable
               onPress={() => {}}
-              style={{
-                backgroundColor: "#0b1220",
-                borderWidth: 1,
-                borderColor: "#28334d",
-                borderRadius: 16,
-                padding: 16,
-                width: "100%",
-                maxWidth: 520,
-                alignSelf: "center",
-              }}
+              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>
                 Trocar senha ({selectedUserObj?.username || "—"})
               </Text>
 
-              <LabeledInput label="Senha atual" value={curPass} onChangeText={setCurPass} placeholder="••••" keyboardType={kb()} secure />
-              <LabeledInput label="Nova senha" value={nextPass} onChangeText={setNextPass} placeholder="••••" keyboardType={kb()} secure />
+              <LabeledInput
+                label="Senha atual"
+                value={curPass}
+                onChangeText={setCurPass}
+                placeholder="••••"
+                keyboardType={kb()}
+                autoCapitalize="none"
+                secure
+              />
+              <LabeledInput
+                label="Nova senha"
+                value={nextPass}
+                onChangeText={setNextPass}
+                placeholder="••••"
+                keyboardType={kb()}
+                autoCapitalize="none"
+                secure
+              />
               <LabeledInput
                 label="Confirmar nova senha"
                 value={nextPass2}
                 onChangeText={setNextPass2}
                 placeholder="••••"
                 keyboardType={kb()}
+                autoCapitalize="none"
                 secure
               />
 
-              <View style={{ flexDirection: isMobile ? "column" : "row", gap: 10, marginTop: 14 }}>
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
                 <PrimaryButton title="Salvar" onPress={handleChangePassword} />
                 <SecondaryButton title="Cancelar" onPress={() => setOpenChange(false)} />
               </View>
@@ -1082,7 +1069,7 @@ function LoginScreen({ onLogin }) {
           </Pressable>
         </Modal>
 
-        {/* Modal: Excluir usuário */}
+        {/* Modal: Excluir usuário (FORÇADO) */}
         <Modal visible={openDelete} transparent animationType="fade" onRequestClose={() => setOpenDelete(false)}>
           <Pressable
             onPress={() => setOpenDelete(false)}
@@ -1090,25 +1077,16 @@ function LoginScreen({ onLogin }) {
           >
             <Pressable
               onPress={() => {}}
-              style={{
-                backgroundColor: "#0b1220",
-                borderWidth: 1,
-                borderColor: "#28334d",
-                borderRadius: 16,
-                padding: 16,
-                width: "100%",
-                maxWidth: 520,
-                alignSelf: "center",
-              }}
+              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16 }}>Excluir usuário</Text>
               <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
                 Tem certeza que deseja excluir{" "}
                 <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>{selectedUserObj?.username || "—"}</Text>?
-                {"\n"}(Se apagar todos, recria admin/1234.)
+                {"\n"}(Exclusão é forçada por ID; se apagar todos, recria admin/1234.)
               </Text>
 
-              <View style={{ flexDirection: isMobile ? "column" : "row", gap: 10, marginTop: 16 }}>
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
                 <SecondaryButton title="Cancelar" onPress={() => setOpenDelete(false)} />
                 <DangerButton title="Excluir" onPress={handleDeleteUser} />
               </View>
@@ -1135,7 +1113,7 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        // garante admin sempre
+        // garante que existe pelo menos admin
         const users = await ensureSeedUser();
 
         // valida sessão
@@ -1292,7 +1270,10 @@ export default function App() {
   }, [availableYears, now]);
 
   const hourOptions = useMemo(() => Array.from({ length: 24 }, (_, h) => ({ label: pad2(h), value: h })), []);
-  const minuteOptions = useMemo(() => Array.from({ length: 12 }, (_, i) => i * 5).map((m) => ({ label: pad2(m), value: m })), []);
+  const minuteOptions = useMemo(
+    () => Array.from({ length: 12 }, (_, i) => i * 5).map((m) => ({ label: pad2(m), value: m })),
+    []
+  );
 
   /** ===== Clientes ===== */
   const clientsOptions = useMemo(
@@ -1565,6 +1546,16 @@ export default function App() {
     return arr;
   }, [sales, currentYear, providerFilterResumo]);
 
+  /** ✅ (NOVO) lista de vendas dentro do "Cadastrar" */
+  const cadastroSales = useMemo(() => {
+    const list = sales.filter((s) => {
+      const d = new Date(s.dateISO);
+      return d.getMonth() + 1 === selMonth && d.getFullYear() === selYear;
+    });
+    if (list.length === 0) return sales.slice(0, 20);
+    return list.slice(0, 20);
+  }, [sales, selMonth, selYear]);
+
   /** ===== Nota (texto) ===== */
   const shareNota = async (s) => {
     const d = new Date(s.dateISO);
@@ -1794,9 +1785,7 @@ Provedor: ${providerName(s.providerId)}`;
               <SecondaryButton title={`Exportar CSV (${String(year)}-${pad2(month)})`} onPress={handleExportCSV} />
             </View>
 
-            <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700", marginTop: 16 }}>
-              Vendas do mês selecionado
-            </Text>
+            <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700", marginTop: 16 }}>Vendas do mês selecionado</Text>
           </View>
         }
         data={monthSalesVendas}
@@ -1826,8 +1815,7 @@ Provedor: ${providerName(s.providerId)}`;
               }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>
-                {(clientDisp ? clientDisp + " • " : "") + providerName(s.providerId)} — {d.toLocaleDateString("pt-BR")}{" "}
-                {time}
+                {(clientDisp ? clientDisp + " • " : "") + providerName(s.providerId)} — {d.toLocaleDateString("pt-BR")} {time}
               </Text>
 
               {va > 0 || vr > 0 ? (
@@ -1846,8 +1834,8 @@ Provedor: ${providerName(s.providerId)}`;
 
               {s.paid && (
                 <Text style={{ color: "#9fb3c8", marginTop: 2 }}>
-                  Pago {s.paidAmountCents != null ? `(${currencyBR((s.paidAmountCents || 0) / 100)}) ` : ""}em{" "}
-                  {new Date(s.paidAtISO).toLocaleDateString("pt-BR")}
+                  Pago {s.paidAmountCents != null ? `(${currencyBR((s.paidAmountCents || 0) / 100)}) ` : ""}
+                  em {new Date(s.paidAtISO).toLocaleDateString("pt-BR")}
                   {s.paidMethod ? ` • ${s.paidMethod.toUpperCase()}` : ""}
                   {s.paidNotes ? ` — ${s.paidNotes}` : ""}
                 </Text>
@@ -2025,8 +2013,8 @@ Provedor: ${providerName(s.providerId)}`;
             <MoneyInput label="VR (R$)" valueCents={vrCents} onChangeCents={setVrCents} />
             <MoneyInput label="Valor (Face) — fallback" valueCents={faceCents} onChangeCents={setFaceCents} />
             <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 4 }}>
-              O sistema usará <Text style={{ fontWeight: "700" }}>VA+VR</Text> se algum deles for maior que zero; caso
-              contrário, usará o Valor (Face).
+              O sistema usará <Text style={{ fontWeight: "700" }}>VA+VR</Text> se algum deles for maior que zero; caso contrário,
+              usará o Valor (Face).
             </Text>
 
             <LabeledInput
@@ -2053,6 +2041,114 @@ Provedor: ${providerName(s.providerId)}`;
 
             <View style={{ flexDirection: "row", gap: 12, marginTop: 12 }}>
               <PrimaryButton title="Adicionar venda" onPress={handleAddSale} />
+            </View>
+
+            {/* ✅ Vendas voltaram aqui */}
+            <View style={{ marginTop: 18 }}>
+              <Text style={{ color: "#fff", fontSize: 16, fontWeight: "800", marginBottom: 8 }}>
+                Últimas vendas {cadastroSales.length ? `(até 20)` : ""}
+              </Text>
+
+              {cadastroSales.length === 0 ? (
+                <Text style={{ color: "#9fb3c8" }}>Nenhuma venda registrada ainda.</Text>
+              ) : (
+                cadastroSales.map((s) => {
+                  const d = new Date(s.dateISO);
+                  const face = (s.faceCents || 0) / 100;
+                  const va = (s.vaCents || 0) / 100;
+                  const vr = (s.vrCents || 0) / 100;
+                  const fee = face * s.salePct;
+                  const payout = face - fee;
+                  const profit = face * (s.salePct - s.retentionPct);
+
+                  const time = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+                  const clientDisp = s.clientName || getClientNameFromSale(s) || "";
+
+                  return (
+                    <View
+                      key={s.id}
+                      style={{
+                        marginBottom: 10,
+                        backgroundColor: "#121a2a",
+                        padding: 12,
+                        borderRadius: 12,
+                        borderColor: "#1f2a44",
+                        borderWidth: 1,
+                      }}
+                    >
+                      <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>
+                        {(clientDisp ? clientDisp + " • " : "") + providerName(s.providerId)} — {d.toLocaleDateString("pt-BR")} {time}
+                      </Text>
+
+                      {va > 0 || vr > 0 ? (
+                        <Text style={{ color: "#9fb3c8" }}>
+                          VA: {currencyBR(va)} · VR: {currencyBR(vr)} · Face: {currencyBR(face)}
+                        </Text>
+                      ) : (
+                        <Text style={{ color: "#9fb3c8" }}>Face: {currencyBR(face)}</Text>
+                      )}
+
+                      <Text style={{ color: "#9fb3c8" }}>
+                        Venda: {(s.salePct * 100).toFixed(2)}% · Retenção: {(s.retentionPct * 100).toFixed(2)}%
+                      </Text>
+
+                      <Text style={{ color: "#dbe7ff", marginTop: 4 }}>Pagar ao cliente: {currencyBR(payout)}</Text>
+
+                      <View style={{ marginTop: 6, flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                        <Text style={{ color: "#7ee787", fontWeight: "800" }}>Lucro: {currencyBR(profit)}</Text>
+
+                        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                          <StatusPill paid={s.paid} paidAtISO={s.paidAtISO} />
+
+                          {!s.paid ? (
+                            <TouchableOpacity
+                              onPress={() => openMarkPaidModal(s)}
+                              style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#16a34a", borderRadius: 8 }}
+                            >
+                              <Text style={{ color: "#fff", fontWeight: "800" }}>Marcar pago</Text>
+                            </TouchableOpacity>
+                          ) : (
+                            <TouchableOpacity
+                              onPress={() => undoPaid(s.id)}
+                              style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#f59e0b", borderRadius: 8 }}
+                            >
+                              <Text style={{ color: "#0b1220", fontWeight: "900" }}>Desfazer</Text>
+                            </TouchableOpacity>
+                          )}
+
+                          <TouchableOpacity
+                            onPress={() => shareNota(s)}
+                            style={{
+                              paddingVertical: 6,
+                              paddingHorizontal: 10,
+                              backgroundColor: "#0f172a",
+                              borderRadius: 8,
+                              borderWidth: 1,
+                              borderColor: "#1f2a44",
+                            }}
+                          >
+                            <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>Gerar nota</Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            onPress={() => openEdit(s)}
+                            style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#2563eb", borderRadius: 8 }}
+                          >
+                            <Text style={{ color: "#fff", fontWeight: "800" }}>Editar</Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            onPress={() => handleDeleteSale(s.id)}
+                            style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#dc2626", borderRadius: 8 }}
+                          >
+                            <Text style={{ color: "#fff", fontWeight: "800" }}>Apagar</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
             </View>
           </ScrollView>
         ) : tab === "resumo" ? (
@@ -2092,7 +2188,9 @@ Provedor: ${providerName(s.providerId)}`;
 
             <BarsChart
               data={seriesYearProfitResumo}
-              title={`Lucro por mês • ${currentYear}${providerFilterResumo !== "all" ? " — " + providerName(providerFilterResumo) : ""}`}
+              title={`Lucro por mês • ${currentYear}${
+                providerFilterResumo !== "all" ? " — " + providerName(providerFilterResumo) : ""
+              }`}
             />
           </ScrollView>
         ) : tab === "vendas" ? (
@@ -2188,9 +2286,21 @@ Provedor: ${providerName(s.providerId)}`;
 
               {editSale && (
                 <>
-                  <MoneyInput label="VA (R$)" valueCents={editSale.vaCents || 0} onChangeCents={(c) => setEditSale({ ...editSale, vaCents: c })} />
-                  <MoneyInput label="VR (R$)" valueCents={editSale.vrCents || 0} onChangeCents={(c) => setEditSale({ ...editSale, vrCents: c })} />
-                  <MoneyInput label="Valor (Face) — fallback" valueCents={editSale.faceCents || 0} onChangeCents={(c) => setEditSale({ ...editSale, faceCents: c })} />
+                  <MoneyInput
+                    label="VA (R$)"
+                    valueCents={editSale.vaCents || 0}
+                    onChangeCents={(c) => setEditSale({ ...editSale, vaCents: c })}
+                  />
+                  <MoneyInput
+                    label="VR (R$)"
+                    valueCents={editSale.vrCents || 0}
+                    onChangeCents={(c) => setEditSale({ ...editSale, vrCents: c })}
+                  />
+                  <MoneyInput
+                    label="Valor (Face) — fallback"
+                    valueCents={editSale.faceCents || 0}
+                    onChangeCents={(c) => setEditSale({ ...editSale, faceCents: c })}
+                  />
 
                   <View style={{ marginTop: 10 }}>
                     <Text style={{ color: "#9fb3c8", marginBottom: 6 }}>% de venda</Text>
@@ -2243,7 +2353,9 @@ Provedor: ${providerName(s.providerId)}`;
               onPress={() => {}}
               style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
             >
-              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>Marcar pagamento ao cliente</Text>
+              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>
+                Marcar pagamento ao cliente
+              </Text>
 
               <MoneyInput label="Valor pago" valueCents={paidAmountCents || 0} onChangeCents={setPaidAmountCents} />
 
@@ -2308,8 +2420,9 @@ Provedor: ${providerName(s.providerId)}`;
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16 }}>Excluir cliente</Text>
               <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
-                Tem certeza que deseja excluir <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>{confirmDeleteClient?.name}</Text>?
-                As vendas existentes serão mantidas apenas sem vínculo com o cliente.
+                Tem certeza que deseja excluir{" "}
+                <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>{confirmDeleteClient?.name}</Text>? As vendas existentes
+                serão mantidas apenas sem vínculo com o cliente.
               </Text>
 
               <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
