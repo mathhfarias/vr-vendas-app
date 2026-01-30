@@ -18,13 +18,49 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from "expo-file-system";
 
 /** =========================
- *  LOGIN (UPGRADE)
+ *  AUTH (MULTI-USUÁRIOS + SENHA VIA APP)
  *  ========================= */
-const AUTH_SESSION_KEY = "@vr_auth_session_v1";
+const AUTH_SESSION_KEY = "@vr_auth_session_v2";
+const STORAGE_USERS = "@vr_users_v1";
 
-// Troque aqui se quiser
-const AUTH_USERNAME = "admin";
-const AUTH_PASSWORD = "1234";
+const normalizeUsername = (s) => String(s || "").trim().toLowerCase();
+
+/** usuários seed (recriado se apagar todos) */
+const seedAdminUser = () => ({
+  id: "admin-" + Math.random().toString(36).slice(2),
+  username: "admin",
+  password: "1234",
+  createdAt: new Date().toISOString(),
+});
+
+async function loadUsers() {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_USERS);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveUsers(users) {
+  await AsyncStorage.setItem(STORAGE_USERS, JSON.stringify(users));
+}
+
+async function ensureSeedUser() {
+  const current = await loadUsers();
+  const hasAdmin = current.some((u) => normalizeUsername(u.username) === "admin");
+  if (current.length === 0 || !hasAdmin) {
+    const admin = seedAdminUser();
+    const next = [
+      admin,
+      ...current.filter((u) => normalizeUsername(u.username) !== "admin"),
+    ];
+    await saveUsers(next);
+    return next;
+  }
+  return current;
+}
 
 /** =========================
  *  Constantes do App
@@ -639,29 +675,200 @@ function recalcClientAggregates(clientsArr, salesArr) {
 }
 
 /** =========================
- *  TELA DE LOGIN (UPGRADE)
+ *  LOGIN SCREEN (MULTI-USUÁRIOS)
  *  ========================= */
 function LoginScreen({ onLogin }) {
-  const [user, setUser] = useState("");
+  const [users, setUsers] = useState([]);
+  const [selectedUserId, setSelectedUserId] = useState(null);
+
   const [pass, setPass] = useState("");
   const [remember, setRemember] = useState(true);
 
+  const [openUsers, setOpenUsers] = useState(false);
+
+  // criar usuário
+  const [openAdd, setOpenAdd] = useState(false);
+  const [newUser, setNewUser] = useState("");
+  const [newPass, setNewPass] = useState("");
+
+  // trocar senha
+  const [openChange, setOpenChange] = useState(false);
+  const [curPass, setCurPass] = useState("");
+  const [nextPass, setNextPass] = useState("");
+  const [nextPass2, setNextPass2] = useState("");
+
+  // excluir usuário
+  const [openDelete, setOpenDelete] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      const u = await ensureSeedUser();
+      setUsers(u);
+      if (u?.[0]?.id) setSelectedUserId(u[0].id);
+    })().catch(() => {});
+  }, []);
+
+  const selectedUserObj = users.find((u) => u.id === selectedUserId);
+
   const doLogin = async () => {
-    const u = (user || "").trim();
-    const p = String(pass || "");
+    const user = users.find((u) => u.id === selectedUserId);
 
-    if (!u || !p) return Alert.alert("Atenção", "Informe usuário e senha.");
+    if (!user) return Alert.alert("Atenção", "Usuário não encontrado.");
+    if (!pass) return Alert.alert("Atenção", "Informe a senha.");
 
-    if (u !== AUTH_USERNAME || p !== AUTH_PASSWORD) {
-      return Alert.alert("Login inválido", "Usuário ou senha incorretos.");
-    }
+    if (String(user.password) !== String(pass)) return Alert.alert("Login inválido", "Senha incorreta.");
 
     if (remember) {
-      await AsyncStorage.setItem(AUTH_SESSION_KEY, JSON.stringify({ logged: true, at: new Date().toISOString() }));
+      await AsyncStorage.setItem(
+        AUTH_SESSION_KEY,
+        JSON.stringify({ logged: true, username: user.username, at: new Date().toISOString() })
+      );
     }
 
-    onLogin();
+    setPass("");
+    onLogin(user.username);
   };
+
+  const refreshUsers = async () => {
+    const u = await ensureSeedUser();
+    setUsers(u);
+    if (u?.[0]?.id) setSelectedUserId(u[0].id);
+  };
+
+  const handleAddUser = async () => {
+    const u = normalizeUsername(newUser);
+    const p = String(newPass || "");
+
+    if (!u) return Alert.alert("Atenção", "Informe o usuário.");
+    if (u.length < 3) return Alert.alert("Atenção", "Usuário deve ter ao menos 3 caracteres.");
+    if (!p || p.length < 4) return Alert.alert("Atenção", "Senha deve ter ao menos 4 caracteres.");
+
+    const current = await loadUsers();
+    const exists = current.some((x) => normalizeUsername(x.username) === u);
+    if (exists) return Alert.alert("Atenção", "Este usuário já existe.");
+
+    const created = {
+      id: "u-" + Math.random().toString(36).slice(2),
+      username: u,
+      password: p,
+      createdAt: new Date().toISOString(),
+    };
+
+    const next = [created, ...current];
+    await saveUsers(next);
+
+    setNewUser("");
+    setNewPass("");
+    setOpenAdd(false);
+
+    setUsers(next);
+    setSelectedUserId(created.id);
+    Alert.alert("Ok", "Usuário criado!");
+  };
+
+  const handleChangePassword = async () => {
+    const user = users.find((u) => u.id === selectedUserId);
+    if (!user) return Alert.alert("Atenção", "Usuário não encontrado.");
+
+    if (!curPass) return Alert.alert("Atenção", "Informe a senha atual.");
+    if (String(curPass) !== String(user.password)) return Alert.alert("Erro", "Senha atual incorreta.");
+
+    if (!nextPass || nextPass.length < 4) return Alert.alert("Atenção", "Nova senha deve ter ao menos 4 caracteres.");
+    if (nextPass !== nextPass2) return Alert.alert("Atenção", "As novas senhas não conferem.");
+
+    const current = await loadUsers();
+    const updated = current.map((x) => (x.id === user.id ? { ...x, password: String(nextPass) } : x));
+    await saveUsers(updated);
+
+    setCurPass("");
+    setNextPass("");
+    setNextPass2("");
+    setOpenChange(false);
+
+    const re = await loadUsers();
+    setUsers(re);
+
+    Alert.alert("Ok", "Senha alterada!");
+  };
+
+/** ===== EXCLUSÃO FORÇADA (robusta) ===== */
+const handleDeleteUser = async () => {
+  try {
+    if (!selectedUserId) {
+      Alert.alert("Atenção", "Selecione um usuário para excluir.");
+      return;
+    }
+
+    const current = await loadUsers();
+    const userToDelete = current.find((u) => u.id === selectedUserId);
+
+    if (!userToDelete) {
+      Alert.alert("Erro", "Usuário não encontrado.");
+      return;
+    }
+
+    // Remove por ID (forçado)
+    const updated = current.filter((u) => u.id !== selectedUserId);
+    await saveUsers(updated);
+
+    // Se a sessão estava apontando pro usuário apagado, limpa
+    const rawSession = await AsyncStorage.getItem(AUTH_SESSION_KEY);
+    if (rawSession) {
+      const sess = JSON.parse(rawSession);
+      if (
+        sess?.username &&
+        normalizeUsername(sess.username) === normalizeUsername(userToDelete.username)
+      ) {
+        await AsyncStorage.removeItem(AUTH_SESSION_KEY);
+      }
+    }
+
+    // ✅ GARANTE QUE SEMPRE EXISTE ADMIN
+    // (mesmo se apagar todos, ou se apagar só o admin)
+    const ensured = await ensureSeedUser(); // essa função lê do storage e recria se precisar
+
+    // Recarrega a lista final do storage (mais confiável)
+    const finalUsers = await loadUsers();
+
+    // Atualiza UI
+    setUsers(finalUsers);
+    setSelectedUserId(finalUsers[0]?.id ?? null);
+    setOpenDelete(false);
+    setPass("");
+
+    // Mensagem adequada
+    const hadToRecreateAdmin =
+      !finalUsers.some((u) => normalizeUsername(u.username) === "admin");
+
+    // Se por algum motivo ainda não apareceu admin, força agora (último fallback)
+    if (finalUsers.length === 0 || hadToRecreateAdmin) {
+      // ensureSeedUser já deveria ter resolvido; mas se algo bugou, garantimos
+      const admin = seedAdminUser();
+      await saveUsers([admin]);
+      const forced = await loadUsers();
+      setUsers(forced);
+      setSelectedUserId(forced[0]?.id ?? null);
+
+      Alert.alert(
+        "Usuários atualizados",
+        "O sistema recriou admin/1234 para manter o acesso."
+      );
+      return;
+    }
+
+    // Se removeu todos de fato (antes do seed), avisa
+    if (updated.length === 0) {
+      Alert.alert(
+        "Usuário excluído",
+        "Você removeu todos os usuários. O sistema recriou admin/1234 para manter o acesso."
+      );
+    } else {
+      Alert.alert("Ok", "Usuário excluído!");
+    }
+  } catch (e) {
+    Alert.alert("Erro", "Falha ao excluir usuário.");
+  }
+};
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220" }}>
@@ -679,14 +886,24 @@ function LoginScreen({ onLogin }) {
             <Text style={{ color: "#fff", fontSize: 22, fontWeight: "800" }}>VR Vendas</Text>
             <Text style={{ color: "#9fb3c8", marginTop: 4 }}>Entre com seu usuário e senha</Text>
 
-            <LabeledInput
-              label="Usuário"
-              value={user}
-              onChangeText={setUser}
-              placeholder="admin"
-              keyboardType={kb()}
-              autoCapitalize="none"
-            />
+            {/* seletor de usuário */}
+            <View style={{ marginTop: 12 }}>
+              <Text style={{ color: "#9fb3c8", marginBottom: 6 }}>Usuário</Text>
+              <Pressable
+                onPress={() => setOpenUsers(true)}
+                style={{
+                  backgroundColor: "#121a2a",
+                  borderWidth: 1,
+                  borderColor: "#1f2a44",
+                  borderRadius: 10,
+                  padding: 12,
+                }}
+              >
+                <Text style={{ color: "#fff", fontWeight: "800" }}>
+                  {selectedUserObj ? selectedUserObj.username : "Selecione..."}
+                </Text>
+              </Pressable>
+            </View>
 
             <LabeledInput
               label="Senha"
@@ -703,16 +920,208 @@ function LoginScreen({ onLogin }) {
               <Text style={{ color: "#dbe7ff", marginLeft: 8, fontWeight: "600" }}>Manter conectado</Text>
             </View>
 
-            <View style={{ flexDirection: "row", gap: 12, marginTop: 14 }}>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
               <PrimaryButton title="Entrar" onPress={doLogin} />
             </View>
 
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+              <SecondaryButton
+                title="Novo usuário"
+                onPress={() => {
+                  setNewUser("");
+                  setNewPass("");
+                  setOpenAdd(true);
+                }}
+              />
+              <SecondaryButton
+                title="Trocar senha"
+                onPress={() => {
+                  setCurPass("");
+                  setNextPass("");
+                  setNextPass2("");
+                  setOpenChange(true);
+                }}
+              />
+            </View>
+
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+              <DangerButton title="Excluir usuário" onPress={() => setOpenDelete(true)} />
+              <SecondaryButton title="Recarregar" onPress={refreshUsers} />
+            </View>
+
             <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 12 }}>
-              Padrão: usuário <Text style={{ fontWeight: "800" }}>admin</Text> · senha{" "}
-              <Text style={{ fontWeight: "800" }}>1234</Text>
+              Se apagar todos, o sistema recria <Text style={{ fontWeight: "800" }}>admin / 1234</Text>.
             </Text>
           </View>
         </ScrollView>
+
+        {/* Modal: Selecionar usuário */}
+        <Modal visible={openUsers} transparent animationType="fade" onRequestClose={() => setOpenUsers(false)}>
+          <Pressable
+            onPress={() => setOpenUsers(false)}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
+          >
+            <Pressable
+              onPress={() => {}}
+              style={{
+                backgroundColor: "#0b1220",
+                borderWidth: 1,
+                borderColor: "#28334d",
+                borderRadius: 16,
+                padding: 12,
+                maxHeight: "75%",
+              }}
+            >
+              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>
+                Escolher usuário
+              </Text>
+
+              <ScrollView>
+                {users.map((u) => (
+                  <Pressable
+                    key={u.id}
+                    onPress={() => {
+                      setSelectedUserId(u.id);
+                      setOpenUsers(false);
+                      setPass("");
+                    }}
+                    style={{
+                      paddingVertical: 10,
+                      paddingHorizontal: 12,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: u.id === selectedUserId ? "#2563eb" : "#1f2a44",
+                      backgroundColor: "#121a2a",
+                      marginBottom: 8,
+                    }}
+                  >
+                    <Text style={{ color: "#fff", fontWeight: "800" }}>{u.username}</Text>
+                    <Text style={{ color: "#9fb3c8", fontSize: 12 }}>
+                      Criado em: {u.createdAt ? new Date(u.createdAt).toLocaleDateString("pt-BR") : "—"}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
+                <SecondaryButton title="Fechar" onPress={() => setOpenUsers(false)} />
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* Modal: Novo usuário */}
+        <Modal visible={openAdd} transparent animationType="fade" onRequestClose={() => setOpenAdd(false)}>
+          <Pressable
+            onPress={() => setOpenAdd(false)}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
+          >
+            <Pressable
+              onPress={() => {}}
+              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
+            >
+              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>Novo usuário</Text>
+
+              <LabeledInput
+                label="Usuário"
+                value={newUser}
+                onChangeText={setNewUser}
+                placeholder="ex.: gerente"
+                keyboardType={kb()}
+                autoCapitalize="none"
+              />
+              <LabeledInput
+                label="Senha"
+                value={newPass}
+                onChangeText={setNewPass}
+                placeholder="••••"
+                keyboardType={kb()}
+                autoCapitalize="none"
+                secure
+              />
+
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+                <PrimaryButton title="Criar" onPress={handleAddUser} />
+                <SecondaryButton title="Cancelar" onPress={() => setOpenAdd(false)} />
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* Modal: Trocar senha */}
+        <Modal visible={openChange} transparent animationType="fade" onRequestClose={() => setOpenChange(false)}>
+          <Pressable
+            onPress={() => setOpenChange(false)}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
+          >
+            <Pressable
+              onPress={() => {}}
+              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
+            >
+              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>
+                Trocar senha ({selectedUserObj?.username || "—"})
+              </Text>
+
+              <LabeledInput
+                label="Senha atual"
+                value={curPass}
+                onChangeText={setCurPass}
+                placeholder="••••"
+                keyboardType={kb()}
+                autoCapitalize="none"
+                secure
+              />
+              <LabeledInput
+                label="Nova senha"
+                value={nextPass}
+                onChangeText={setNextPass}
+                placeholder="••••"
+                keyboardType={kb()}
+                autoCapitalize="none"
+                secure
+              />
+              <LabeledInput
+                label="Confirmar nova senha"
+                value={nextPass2}
+                onChangeText={setNextPass2}
+                placeholder="••••"
+                keyboardType={kb()}
+                autoCapitalize="none"
+                secure
+              />
+
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+                <PrimaryButton title="Salvar" onPress={handleChangePassword} />
+                <SecondaryButton title="Cancelar" onPress={() => setOpenChange(false)} />
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* Modal: Excluir usuário (FORÇADO) */}
+        <Modal visible={openDelete} transparent animationType="fade" onRequestClose={() => setOpenDelete(false)}>
+          <Pressable
+            onPress={() => setOpenDelete(false)}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
+          >
+            <Pressable
+              onPress={() => {}}
+              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
+            >
+              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16 }}>Excluir usuário</Text>
+              <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
+                Tem certeza que deseja excluir{" "}
+                <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>{selectedUserObj?.username || "—"}</Text>?
+                {"\n"}(Exclusão é forçada por ID; se apagar todos, recria admin/1234.)
+              </Text>
+
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
+                <SecondaryButton title="Cancelar" onPress={() => setOpenDelete(false)} />
+                <DangerButton title="Excluir" onPress={handleDeleteUser} />
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -728,16 +1137,33 @@ export default function App() {
   /** ====== AUTH STATE ====== */
   const [authChecked, setAuthChecked] = useState(false);
   const [isLogged, setIsLogged] = useState(false);
+  const [loggedUsername, setLoggedUsername] = useState("");
 
   useEffect(() => {
     (async () => {
       try {
+        // garante que existe pelo menos admin
+        const users = await ensureSeedUser();
+
+        // valida sessão
         const raw = await AsyncStorage.getItem(AUTH_SESSION_KEY);
         if (raw) {
           const session = JSON.parse(raw);
-          if (session?.logged) setIsLogged(true);
+          const sessUser = normalizeUsername(session?.username);
+          const exists = users.some((u) => normalizeUsername(u.username) === sessUser);
+
+          if (session?.logged && sessUser && exists) {
+            setIsLogged(true);
+            setLoggedUsername(sessUser);
+          } else {
+            await AsyncStorage.removeItem(AUTH_SESSION_KEY);
+            setIsLogged(false);
+            setLoggedUsername("");
+          }
         }
-      } catch {}
+      } catch {
+        // ignora
+      }
       setAuthChecked(true);
     })();
   }, []);
@@ -745,6 +1171,7 @@ export default function App() {
   const handleLogout = async () => {
     await AsyncStorage.removeItem(AUTH_SESSION_KEY);
     setIsLogged(false);
+    setLoggedUsername("");
   };
 
   /** ===== Abas ===== */
@@ -1467,7 +1894,7 @@ Provedor: ${providerName(s.providerId)}`;
                     }}
                   >
                     <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>Gerar nota</Text>
-                    </TouchableOpacity>
+                  </TouchableOpacity>
 
                   <TouchableOpacity
                     onPress={() => openEdit(s)}
@@ -1508,7 +1935,14 @@ Provedor: ${providerName(s.providerId)}`;
 
   /** ===== Se não logado: Login ===== */
   if (!isLogged) {
-    return <LoginScreen onLogin={() => setIsLogged(true)} />;
+    return (
+      <LoginScreen
+        onLogin={(username) => {
+          setIsLogged(true);
+          setLoggedUsername(normalizeUsername(username));
+        }}
+      />
+    );
   }
 
   /** ===== UI principal (logado) ===== */
@@ -1528,7 +1962,11 @@ Provedor: ${providerName(s.providerId)}`;
             backgroundColor: "#0b1220",
           }}
         >
-          <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>VR Vendas</Text>
+          <View>
+            <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>VR Vendas</Text>
+            <Text style={{ color: "#6f8299", fontSize: 12 }}>Logado como: {loggedUsername || "—"}</Text>
+          </View>
+
           <TouchableOpacity
             onPress={handleLogout}
             style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#dc2626", borderRadius: 10 }}
