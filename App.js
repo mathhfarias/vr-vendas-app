@@ -63,7 +63,7 @@ async function ensureSeedUser() {
  *  Constantes do App
  *  ========================= */
 const PROVIDERS = [
-  { id: "alelo", name: "Alelo", retentionPct: 0.065 },
+  { id: "alelo", name: "Alelo", retentionPct: 0.070 },
   { id: "ticket", name: "Ticket", retentionPct: 0.05 },
   { id: "vrb", name: "VR Benefícios", retentionPct: 0.05 },
   { id: "pluxee", name: "Pluxee", retentionPct: 0.055 },
