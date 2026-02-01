@@ -1,3 +1,4 @@
+// App.js
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -15,55 +16,88 @@ import {
   Modal,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as FileSystem from "expo-file-system";
 
 /** =========================
- *  AUTH (MULTI-USUÁRIOS + SENHA VIA APP)
+ *  SUPABASE (EMAIL/SENHA)
  *  ========================= */
-const AUTH_SESSION_KEY = "@vr_auth_session_v2";
-const STORAGE_USERS = "@vr_users_v1";
+import "react-native-url-polyfill/auto";
+import { createClient } from "@supabase/supabase-js";
 
-const normalizeUsername = (s) => String(s || "").trim().toLowerCase();
+const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
+const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
-/** usuários seed (recriado se apagar todos) */
-const seedAdminUser = () => ({
-  id: "admin-" + Math.random().toString(36).slice(2),
-  username: "admin",
-  password: "1234",
-  createdAt: new Date().toISOString(),
+const supabaseEnvOk = !!SUPABASE_URL && !!SUPABASE_ANON_KEY;
+
+const supabase = createClient(SUPABASE_URL || "http://localhost", SUPABASE_ANON_KEY || "anon", {
+  auth: {
+    storage: AsyncStorage,
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: Platform.OS === "web",
+  },
 });
 
-async function loadUsers() {
-  try {
-    const raw = await AsyncStorage.getItem(STORAGE_USERS);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+/** =========================
+ *  ANTI-TELA BRANCA
+ *  ========================= */
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  componentDidCatch(error) {
+    this.setState({ error });
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220", padding: 16 }}>
+          <Text style={{ color: "#fff", fontSize: 18, fontWeight: "800" }}>Erro no App</Text>
+          <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
+            {String(this.state.error?.message || this.state.error)}
+          </Text>
+          <Text style={{ color: "#6f8299", marginTop: 12 }}>
+            Dica: no navegador (Netlify), aperte F12 → Console para ver o stack trace.
+          </Text>
+        </SafeAreaView>
+      );
+    }
+    return this.props.children;
   }
 }
 
-async function saveUsers(users) {
-  await AsyncStorage.setItem(STORAGE_USERS, JSON.stringify(users));
+function DebugEnvScreen() {
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220", padding: 16 }}>
+      <Text style={{ color: "#fff", fontSize: 18, fontWeight: "800" }}>Configuração faltando</Text>
+      <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
+        As variáveis do Supabase não chegaram no build (estão vazias no Netlify).
+      </Text>
+
+      <View style={{ marginTop: 12 }}>
+        <Text style={{ color: "#6f8299" }}>No Netlify, preencha o VALUE de:</Text>
+        <Text style={{ color: "#dbe7ff", marginTop: 6 }}>EXPO_PUBLIC_SUPABASE_URL</Text>
+        <Text style={{ color: "#dbe7ff" }}>EXPO_PUBLIC_SUPABASE_ANON_KEY</Text>
+
+        <Text style={{ color: "#6f8299", marginTop: 12 }}>
+          Depois: Deploys → Trigger deploy (redeploy). Plataforma: {Platform.OS}
+        </Text>
+      </View>
+    </SafeAreaView>
+  );
 }
 
-async function ensureSeedUser() {
-  const current = await loadUsers();
-  const hasAdmin = current.some((u) => normalizeUsername(u.username) === "admin");
-  if (current.length === 0 || !hasAdmin) {
-    const admin = seedAdminUser();
-    const next = [admin, ...current.filter((u) => normalizeUsername(u.username) !== "admin")];
-    await saveUsers(next);
-    return next;
-  }
-  return current;
-}
+/** =========================
+ *  AUTH (SUPABASE EMAIL/SENHA)
+ *  ========================= */
+const AUTH_SESSION_KEY = "@vr_auth_session_v3"; // compat com seu "manter conectado"
+const normalizeEmail = (s) => String(s || "").trim().toLowerCase();
 
 /** =========================
  *  Constantes do App
  *  ========================= */
 const PROVIDERS = [
-  { id: "alelo", name: "Alelo", retentionPct: 0.069 },
+  { id: "alelo", name: "Alelo", retentionPct: 0.065 },
   { id: "ticket", name: "Ticket", retentionPct: 0.05 },
   { id: "vrb", name: "VR Benefícios", retentionPct: 0.05 },
   { id: "pluxee", name: "Pluxee", retentionPct: 0.055 },
@@ -262,10 +296,7 @@ const maskCNPJ = (digits) => {
   return out;
 };
 const maskUUID = (input) => {
-  const only = String(input || "")
-    .toLowerCase()
-    .replace(/[^0-9a-f]/g, "")
-    .slice(0, 32);
+  const only = String(input || "").toLowerCase().replace(/[^0-9a-f]/g, "").slice(0, 32);
   const p1 = only.slice(0, 8);
   const p2 = only.slice(8, 12);
   const p3 = only.slice(12, 16);
@@ -278,7 +309,6 @@ const maskUUID = (input) => {
   if (p5) out += "-" + p5;
   return out;
 };
-const normalizeEmail = (s) => String(s || "").trim().toLowerCase();
 const maskPixKeyByType = (pixType, value) => {
   const t = String(pixType || "cpf");
   if (t === "cpf") return maskCPF(value);
@@ -507,7 +537,9 @@ function Select({ label, value, onChange, options, placeholder = "Selecione...",
                     backgroundColor: pressed ? "#121a2a" : "transparent",
                   })}
                 >
-                  <Text style={{ color: "#dbe7ff", fontWeight: opt.value === value ? "700" : "400" }}>{opt.label}</Text>
+                  <Text style={{ color: "#dbe7ff", fontWeight: opt.value === value ? "700" : "400" }}>
+                    {opt.label}
+                  </Text>
                 </Pressable>
               ))}
             </ScrollView>
@@ -673,171 +705,92 @@ function recalcClientAggregates(clientsArr, salesArr) {
 }
 
 /** =========================
- *  LOGIN SCREEN (MULTI-USUÁRIOS)
+ *  Helper: salvar e compartilhar arquivo (sem FileSystem fixo no web)
+ *  ========================= */
+async function writeAndShareTextFile(fileName, content, mime = "text/plain;charset=utf-8;") {
+  if (Platform.OS === "web") {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    return;
+  }
+
+  const FileSystem = await import("expo-file-system");
+  const uri = FileSystem.documentDirectory + fileName;
+  await FileSystem.writeAsStringAsync(uri, content);
+
+  try {
+    const Sharing = await import("expo-sharing");
+    if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri);
+    else Alert.alert("Exportado", `Arquivo salvo em: ${uri}`);
+  } catch {
+    Alert.alert("Exportado", `Arquivo salvo em: ${uri}`);
+  }
+}
+
+/** =========================
+ *  LOGIN SCREEN (EMAIL/SENHA - SUPABASE)
  *  ========================= */
 function LoginScreen({ onLogin }) {
-  const [users, setUsers] = useState([]);
-  const [selectedUserId, setSelectedUserId] = useState(null);
-
+  const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
   const [remember, setRemember] = useState(true);
-
-  const [openUsers, setOpenUsers] = useState(false);
-
-  // criar usuário
-  const [openAdd, setOpenAdd] = useState(false);
-  const [newUser, setNewUser] = useState("");
-  const [newPass, setNewPass] = useState("");
-
-  // trocar senha
-  const [openChange, setOpenChange] = useState(false);
-  const [curPass, setCurPass] = useState("");
-  const [nextPass, setNextPass] = useState("");
-  const [nextPass2, setNextPass2] = useState("");
-
-  // excluir usuário
-  const [openDelete, setOpenDelete] = useState(false);
-
-  useEffect(() => {
-    (async () => {
-      const u = await ensureSeedUser();
-      setUsers(u);
-      if (u?.[0]?.id) setSelectedUserId(u[0].id);
-    })().catch(() => {});
-  }, []);
-
-  const selectedUserObj = users.find((u) => u.id === selectedUserId);
+  const [loading, setLoading] = useState(false);
 
   const doLogin = async () => {
-    const user = users.find((u) => u.id === selectedUserId);
+    const e = normalizeEmail(email);
+    if (!e) return Alert.alert("Atenção", "Informe o e-mail.");
+    if (!pass || pass.length < 4) return Alert.alert("Atenção", "Informe a senha.");
 
-    if (!user) return Alert.alert("Atenção", "Usuário não encontrado.");
-    if (!pass) return Alert.alert("Atenção", "Informe a senha.");
-
-    if (String(user.password) !== String(pass)) return Alert.alert("Login inválido", "Senha incorreta.");
-
-    if (remember) {
-      await AsyncStorage.setItem(
-        AUTH_SESSION_KEY,
-        JSON.stringify({ logged: true, username: user.username, at: new Date().toISOString() })
-      );
-    }
-
-    setPass("");
-    onLogin(user.username);
-  };
-
-  const refreshUsers = async () => {
-    const u = await ensureSeedUser();
-    setUsers(u);
-    if (u?.[0]?.id) setSelectedUserId(u[0].id);
-  };
-
-  const handleAddUser = async () => {
-    const u = normalizeUsername(newUser);
-    const p = String(newPass || "");
-
-    if (!u) return Alert.alert("Atenção", "Informe o usuário.");
-    if (u.length < 3) return Alert.alert("Atenção", "Usuário deve ter ao menos 3 caracteres.");
-    if (!p || p.length < 4) return Alert.alert("Atenção", "Senha deve ter ao menos 4 caracteres.");
-
-    const current = await loadUsers();
-    const exists = current.some((x) => normalizeUsername(x.username) === u);
-    if (exists) return Alert.alert("Atenção", "Este usuário já existe.");
-
-    const created = {
-      id: "u-" + Math.random().toString(36).slice(2),
-      username: u,
-      password: p,
-      createdAt: new Date().toISOString(),
-    };
-
-    const next = [created, ...current];
-    await saveUsers(next);
-
-    setNewUser("");
-    setNewPass("");
-    setOpenAdd(false);
-
-    setUsers(next);
-    setSelectedUserId(created.id);
-    Alert.alert("Ok", "Usuário criado!");
-  };
-
-  const handleChangePassword = async () => {
-    const user = users.find((u) => u.id === selectedUserId);
-    if (!user) return Alert.alert("Atenção", "Usuário não encontrado.");
-
-    if (!curPass) return Alert.alert("Atenção", "Informe a senha atual.");
-    if (String(curPass) !== String(user.password)) return Alert.alert("Erro", "Senha atual incorreta.");
-
-    if (!nextPass || nextPass.length < 4) return Alert.alert("Atenção", "Nova senha deve ter ao menos 4 caracteres.");
-    if (nextPass !== nextPass2) return Alert.alert("Atenção", "As novas senhas não conferem.");
-
-    const current = await loadUsers();
-    const updated = current.map((x) => (x.id === user.id ? { ...x, password: String(nextPass) } : x));
-    await saveUsers(updated);
-
-    setCurPass("");
-    setNextPass("");
-    setNextPass2("");
-    setOpenChange(false);
-
-    const re = await loadUsers();
-    setUsers(re);
-
-    Alert.alert("Ok", "Senha alterada!");
-  };
-
-  /** ===== EXCLUSÃO FORÇADA (robusta) ===== */
-  const handleDeleteUser = async () => {
+    setLoading(true);
     try {
-      if (!selectedUserId) {
-        Alert.alert("Atenção", "Selecione um usuário para excluir.");
+      const { data, error } = await supabase.auth.signInWithPassword({ email: e, password: pass });
+      if (error) {
+        Alert.alert("Login inválido", error.message);
         return;
       }
 
-      const current = await loadUsers();
-      const userToDelete = current.find((u) => u.id === selectedUserId);
-
-      if (!userToDelete) {
-        Alert.alert("Erro", "Usuário não encontrado.");
-        return;
-      }
-
-      // Remove por ID (forçado)
-      const updated = current.filter((u) => u.id !== selectedUserId);
-      await saveUsers(updated);
-
-      // Se a sessão estava apontando pro usuário apagado, limpa
-      const rawSession = await AsyncStorage.getItem(AUTH_SESSION_KEY);
-      if (rawSession) {
-        const sess = JSON.parse(rawSession);
-        if (sess?.username && normalizeUsername(sess.username) === normalizeUsername(userToDelete.username)) {
-          await AsyncStorage.removeItem(AUTH_SESSION_KEY);
-        }
-      }
-
-      // ✅ GARANTE QUE SEMPRE EXISTE ADMIN
-      await ensureSeedUser();
-
-      // Recarrega a lista final do storage (mais confiável)
-      const finalUsers = await loadUsers();
-
-      // Atualiza UI
-      setUsers(finalUsers);
-      setSelectedUserId(finalUsers[0]?.id ?? null);
-      setOpenDelete(false);
-      setPass("");
-
-      // Mensagem correta
-      if (updated.length === 0) {
-        Alert.alert("Usuário excluído", "Você removeu todos. O sistema recriou admin/1234 para manter o acesso.");
+      if (remember) {
+        await AsyncStorage.setItem(
+          AUTH_SESSION_KEY,
+          JSON.stringify({ logged: true, email: e, at: new Date().toISOString() })
+        );
       } else {
-        Alert.alert("Ok", "Usuário excluído!");
+        await AsyncStorage.removeItem(AUTH_SESSION_KEY);
       }
-    } catch (e) {
-      Alert.alert("Erro", "Falha ao excluir usuário.");
+
+      setPass("");
+      onLogin(data?.user?.email || e);
+    } catch (err) {
+      Alert.alert("Erro", String(err?.message || err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const doRegister = async () => {
+    const e = normalizeEmail(email);
+    if (!e) return Alert.alert("Atenção", "Informe o e-mail.");
+    if (!pass || pass.length < 6) return Alert.alert("Atenção", "Senha deve ter ao menos 6 caracteres.");
+
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.signUp({ email: e, password: pass });
+      if (error) {
+        Alert.alert("Erro", error.message);
+        return;
+      }
+      Alert.alert("Conta criada", "Agora faça login com seu e-mail e senha.");
+    } catch (err) {
+      Alert.alert("Erro", String(err?.message || err));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -855,32 +808,22 @@ function LoginScreen({ onLogin }) {
             }}
           >
             <Text style={{ color: "#fff", fontSize: 22, fontWeight: "800" }}>VR Vendas</Text>
-            <Text style={{ color: "#9fb3c8", marginTop: 4 }}>Entre com seu usuário e senha</Text>
+            <Text style={{ color: "#9fb3c8", marginTop: 4 }}>Entre com e-mail e senha</Text>
 
-            {/* seletor de usuário */}
-            <View style={{ marginTop: 12 }}>
-              <Text style={{ color: "#9fb3c8", marginBottom: 6 }}>Usuário</Text>
-              <Pressable
-                onPress={() => setOpenUsers(true)}
-                style={{
-                  backgroundColor: "#121a2a",
-                  borderWidth: 1,
-                  borderColor: "#1f2a44",
-                  borderRadius: 10,
-                  padding: 12,
-                }}
-              >
-                <Text style={{ color: "#fff", fontWeight: "800" }}>
-                  {selectedUserObj ? selectedUserObj.username : "Selecione..."}
-                </Text>
-              </Pressable>
-            </View>
+            <LabeledInput
+              label="E-mail"
+              value={email}
+              onChangeText={setEmail}
+              placeholder="seuemail@dominio.com"
+              keyboardType={Platform.OS === "web" ? "default" : "email-address"}
+              autoCapitalize="none"
+            />
 
             <LabeledInput
               label="Senha"
               value={pass}
               onChangeText={setPass}
-              placeholder="••••"
+              placeholder="••••••"
               keyboardType={kb()}
               autoCapitalize="none"
               secure
@@ -892,244 +835,55 @@ function LoginScreen({ onLogin }) {
             </View>
 
             <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
-              <PrimaryButton title="Entrar" onPress={doLogin} />
+              <PrimaryButton title={loading ? "Entrando..." : "Entrar"} onPress={doLogin} />
             </View>
 
             <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
-              <SecondaryButton
-                title="Novo usuário"
-                onPress={() => {
-                  setNewUser("");
-                  setNewPass("");
-                  setOpenAdd(true);
-                }}
-              />
-              <SecondaryButton
-                title="Trocar senha"
-                onPress={() => {
-                  setCurPass("");
-                  setNextPass("");
-                  setNextPass2("");
-                  setOpenChange(true);
-                }}
-              />
-            </View>
-
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
-              <DangerButton title="Excluir usuário" onPress={() => setOpenDelete(true)} />
-              <SecondaryButton title="Recarregar" onPress={refreshUsers} />
+              <SecondaryButton title={loading ? "Aguarde..." : "Criar conta"} onPress={doRegister} />
             </View>
 
             <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 12 }}>
-              Se apagar todos, o sistema recria <Text style={{ fontWeight: "800" }}>admin / 1234</Text>.
+              Dica: para o admin ter acesso no celular e no seu, usem o mesmo login (e-mail/senha).
             </Text>
           </View>
         </ScrollView>
-
-        {/* Modal: Selecionar usuário */}
-        <Modal visible={openUsers} transparent animationType="fade" onRequestClose={() => setOpenUsers(false)}>
-          <Pressable
-            onPress={() => setOpenUsers(false)}
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
-          >
-            <Pressable
-              onPress={() => {}}
-              style={{
-                backgroundColor: "#0b1220",
-                borderWidth: 1,
-                borderColor: "#28334d",
-                borderRadius: 16,
-                padding: 12,
-                maxHeight: "75%",
-              }}
-            >
-              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>
-                Escolher usuário
-              </Text>
-
-              <ScrollView>
-                {users.map((u) => (
-                  <Pressable
-                    key={u.id}
-                    onPress={() => {
-                      setSelectedUserId(u.id);
-                      setOpenUsers(false);
-                      setPass("");
-                    }}
-                    style={{
-                      paddingVertical: 10,
-                      paddingHorizontal: 12,
-                      borderRadius: 12,
-                      borderWidth: 1,
-                      borderColor: u.id === selectedUserId ? "#2563eb" : "#1f2a44",
-                      backgroundColor: "#121a2a",
-                      marginBottom: 8,
-                    }}
-                  >
-                    <Text style={{ color: "#fff", fontWeight: "800" }}>{u.username}</Text>
-                    <Text style={{ color: "#9fb3c8", fontSize: 12 }}>
-                      Criado em: {u.createdAt ? new Date(u.createdAt).toLocaleDateString("pt-BR") : "—"}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
-                <SecondaryButton title="Fechar" onPress={() => setOpenUsers(false)} />
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
-
-        {/* Modal: Novo usuário */}
-        <Modal visible={openAdd} transparent animationType="fade" onRequestClose={() => setOpenAdd(false)}>
-          <Pressable
-            onPress={() => setOpenAdd(false)}
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
-          >
-            <Pressable
-              onPress={() => {}}
-              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
-            >
-              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>Novo usuário</Text>
-
-              <LabeledInput
-                label="Usuário"
-                value={newUser}
-                onChangeText={setNewUser}
-                placeholder="ex.: gerente"
-                keyboardType={kb()}
-                autoCapitalize="none"
-              />
-              <LabeledInput
-                label="Senha"
-                value={newPass}
-                onChangeText={setNewPass}
-                placeholder="••••"
-                keyboardType={kb()}
-                autoCapitalize="none"
-                secure
-              />
-
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
-                <PrimaryButton title="Criar" onPress={handleAddUser} />
-                <SecondaryButton title="Cancelar" onPress={() => setOpenAdd(false)} />
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
-
-        {/* Modal: Trocar senha */}
-        <Modal visible={openChange} transparent animationType="fade" onRequestClose={() => setOpenChange(false)}>
-          <Pressable
-            onPress={() => setOpenChange(false)}
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
-          >
-            <Pressable
-              onPress={() => {}}
-              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
-            >
-              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16, marginBottom: 8 }}>
-                Trocar senha ({selectedUserObj?.username || "—"})
-              </Text>
-
-              <LabeledInput
-                label="Senha atual"
-                value={curPass}
-                onChangeText={setCurPass}
-                placeholder="••••"
-                keyboardType={kb()}
-                autoCapitalize="none"
-                secure
-              />
-              <LabeledInput
-                label="Nova senha"
-                value={nextPass}
-                onChangeText={setNextPass}
-                placeholder="••••"
-                keyboardType={kb()}
-                autoCapitalize="none"
-                secure
-              />
-              <LabeledInput
-                label="Confirmar nova senha"
-                value={nextPass2}
-                onChangeText={setNextPass2}
-                placeholder="••••"
-                keyboardType={kb()}
-                autoCapitalize="none"
-                secure
-              />
-
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
-                <PrimaryButton title="Salvar" onPress={handleChangePassword} />
-                <SecondaryButton title="Cancelar" onPress={() => setOpenChange(false)} />
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
-
-        {/* Modal: Excluir usuário (FORÇADO) */}
-        <Modal visible={openDelete} transparent animationType="fade" onRequestClose={() => setOpenDelete(false)}>
-          <Pressable
-            onPress={() => setOpenDelete(false)}
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
-          >
-            <Pressable
-              onPress={() => {}}
-              style={{ backgroundColor: "#0b1220", borderWidth: 1, borderColor: "#28334d", borderRadius: 16, padding: 16 }}
-            >
-              <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16 }}>Excluir usuário</Text>
-              <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
-                Tem certeza que deseja excluir{" "}
-                <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>{selectedUserObj?.username || "—"}</Text>?
-                {"\n"}(Exclusão é forçada por ID; se apagar todos, recria admin/1234.)
-              </Text>
-
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
-                <SecondaryButton title="Cancelar" onPress={() => setOpenDelete(false)} />
-                <DangerButton title="Excluir" onPress={handleDeleteUser} />
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 /** =========================
- *  App
+ *  App (Inner)
  *  ========================= */
-export default function App() {
+function AppInner() {
   const nowRef = useRef(new Date());
   const now = nowRef.current;
 
   /** ====== AUTH STATE ====== */
   const [authChecked, setAuthChecked] = useState(false);
   const [isLogged, setIsLogged] = useState(false);
-  const [loggedUsername, setLoggedUsername] = useState("");
+  const [loggedEmail, setLoggedEmail] = useState("");
 
   useEffect(() => {
     (async () => {
       try {
-        // garante que existe pelo menos admin
-        const users = await ensureSeedUser();
+        // 1) tenta sessão do Supabase
+        const { data } = await supabase.auth.getSession();
+        const sessEmail = normalizeEmail(data?.session?.user?.email);
 
-        // valida sessão
-        const raw = await AsyncStorage.getItem(AUTH_SESSION_KEY);
-        if (raw) {
-          const session = JSON.parse(raw);
-          const sessUser = normalizeUsername(session?.username);
-          const exists = users.some((u) => normalizeUsername(u.username) === sessUser);
-
-          if (session?.logged && sessUser && exists) {
-            setIsLogged(true);
-            setLoggedUsername(sessUser);
-          } else {
-            await AsyncStorage.removeItem(AUTH_SESSION_KEY);
-            setIsLogged(false);
-            setLoggedUsername("");
+        if (sessEmail) {
+          setIsLogged(true);
+          setLoggedEmail(sessEmail);
+        } else {
+          // 2) fallback: seu "manter conectado" (caso o supabase ainda não tenha setado)
+          const raw = await AsyncStorage.getItem(AUTH_SESSION_KEY);
+          if (raw) {
+            const s = JSON.parse(raw);
+            const e = normalizeEmail(s?.email);
+            if (s?.logged && e) {
+              setIsLogged(true);
+              setLoggedEmail(e);
+            }
           }
         }
       } catch {
@@ -1140,9 +894,12 @@ export default function App() {
   }, []);
 
   const handleLogout = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch {}
     await AsyncStorage.removeItem(AUTH_SESSION_KEY);
     setIsLogged(false);
-    setLoggedUsername("");
+    setLoggedEmail("");
   };
 
   /** ===== Abas ===== */
@@ -1207,9 +964,12 @@ export default function App() {
   const [cliPixKey, setCliPixKey] = useState("");
   const [cliProviderId, setCliProviderId] = useState(PROVIDERS[0].id);
 
-  /** ===== Load ===== */
+  /** ===== Load local (por enquanto) =====
+   *  OBS: Para você ver vendas em tempo real entre você e sua esposa,
+   *  a gente vai salvar no Supabase depois (tabela sales/clients com userId).
+   */
   useEffect(() => {
-    if (!isLogged) return; // só carrega dados após login
+    if (!isLogged) return;
     (async () => {
       const rawS = await AsyncStorage.getItem(STORAGE_SALES);
       const rawC = await AsyncStorage.getItem(STORAGE_CLIENTS);
@@ -1270,10 +1030,7 @@ export default function App() {
   }, [availableYears, now]);
 
   const hourOptions = useMemo(() => Array.from({ length: 24 }, (_, h) => ({ label: pad2(h), value: h })), []);
-  const minuteOptions = useMemo(
-    () => Array.from({ length: 12 }, (_, i) => i * 5).map((m) => ({ label: pad2(m), value: m })),
-    []
-  );
+  const minuteOptions = useMemo(() => Array.from({ length: 12 }, (_, i) => i * 5).map((m) => ({ label: pad2(m), value: m })), []);
 
   /** ===== Clientes ===== */
   const clientsOptions = useMemo(
@@ -1437,29 +1194,7 @@ export default function App() {
 
     const csv = [header.join(";"), ...rows].join("\n");
     const fileName = `vendas-${year}-${pad2(month)}.csv`;
-
-    if (Platform.OS === "web") {
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      return;
-    }
-
-    const uri = FileSystem.documentDirectory + fileName;
-    await FileSystem.writeAsStringAsync(uri, csv);
-    try {
-      const Sharing = await import("expo-sharing");
-      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri);
-      else Alert.alert("Exportado", `Arquivo salvo em: ${uri}`);
-    } catch {
-      Alert.alert("Exportado", `Arquivo salvo em: ${uri}\n(Dica: instale 'expo-sharing' para compartilhar)`);
-    }
+    await writeAndShareTextFile(fileName, csv, "text/csv;charset=utf-8;");
   };
 
   /** ===== Filtros & Totais ===== */
@@ -1546,16 +1281,6 @@ export default function App() {
     return arr;
   }, [sales, currentYear, providerFilterResumo]);
 
-  /** ✅ (NOVO) lista de vendas dentro do "Cadastrar" */
-  const cadastroSales = useMemo(() => {
-    const list = sales.filter((s) => {
-      const d = new Date(s.dateISO);
-      return d.getMonth() + 1 === selMonth && d.getFullYear() === selYear;
-    });
-    if (list.length === 0) return sales.slice(0, 20);
-    return list.slice(0, 20);
-  }, [sales, selMonth, selYear]);
-
   /** ===== Nota (texto) ===== */
   const shareNota = async (s) => {
     const d = new Date(s.dateISO);
@@ -1583,28 +1308,8 @@ Pagar ao cliente: ${currencyBR(payoff)}
 Lucro: ${currencyBR(profit)}
 Provedor: ${providerName(s.providerId)}`;
 
-    if (Platform.OS === "web") {
-      const blob = new Blob([txt], { type: "text/plain;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `nota-${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${s.id}.txt`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      return;
-    }
-
-    const uri = FileSystem.documentDirectory + `nota-${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${s.id}.txt`;
-    await FileSystem.writeAsStringAsync(uri, txt);
-    try {
-      const Sharing = await import("expo-sharing");
-      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri);
-      else Alert.alert("Gerado", `Arquivo salvo em: ${uri}`);
-    } catch {
-      Alert.alert("Gerado", `Arquivo salvo em: ${uri}\n(Dica: instale 'expo-sharing' para compartilhar)`);
-    }
+    const fileName = `nota-${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${s.id}.txt`;
+    await writeAndShareTextFile(fileName, txt, "text/plain;charset=utf-8;");
   };
 
   /** ===== Editar venda ===== */
@@ -1785,7 +1490,9 @@ Provedor: ${providerName(s.providerId)}`;
               <SecondaryButton title={`Exportar CSV (${String(year)}-${pad2(month)})`} onPress={handleExportCSV} />
             </View>
 
-            <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700", marginTop: 16 }}>Vendas do mês selecionado</Text>
+            <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700", marginTop: 16 }}>
+              Vendas do mês selecionado
+            </Text>
           </View>
         }
         data={monthSalesVendas}
@@ -1815,7 +1522,8 @@ Provedor: ${providerName(s.providerId)}`;
               }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>
-                {(clientDisp ? clientDisp + " • " : "") + providerName(s.providerId)} — {d.toLocaleDateString("pt-BR")} {time}
+                {(clientDisp ? clientDisp + " • " : "") + providerName(s.providerId)} — {d.toLocaleDateString("pt-BR")}{" "}
+                {time}
               </Text>
 
               {va > 0 || vr > 0 ? (
@@ -1834,8 +1542,8 @@ Provedor: ${providerName(s.providerId)}`;
 
               {s.paid && (
                 <Text style={{ color: "#9fb3c8", marginTop: 2 }}>
-                  Pago {s.paidAmountCents != null ? `(${currencyBR((s.paidAmountCents || 0) / 100)}) ` : ""}
-                  em {new Date(s.paidAtISO).toLocaleDateString("pt-BR")}
+                  Pago {s.paidAmountCents != null ? `(${currencyBR((s.paidAmountCents || 0) / 100)}) ` : ""}em{" "}
+                  {new Date(s.paidAtISO).toLocaleDateString("pt-BR")}
                   {s.paidMethod ? ` • ${s.paidMethod.toUpperCase()}` : ""}
                   {s.paidNotes ? ` — ${s.paidNotes}` : ""}
                 </Text>
@@ -1918,9 +1626,9 @@ Provedor: ${providerName(s.providerId)}`;
   if (!isLogged) {
     return (
       <LoginScreen
-        onLogin={(username) => {
+        onLogin={(email) => {
           setIsLogged(true);
-          setLoggedUsername(normalizeUsername(username));
+          setLoggedEmail(normalizeEmail(email));
         }}
       />
     );
@@ -1945,7 +1653,7 @@ Provedor: ${providerName(s.providerId)}`;
         >
           <View>
             <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>VR Vendas</Text>
-            <Text style={{ color: "#6f8299", fontSize: 12 }}>Logado como: {loggedUsername || "—"}</Text>
+            <Text style={{ color: "#6f8299", fontSize: 12 }}>Logado como: {loggedEmail || "—"}</Text>
           </View>
 
           <TouchableOpacity
@@ -2013,8 +1721,8 @@ Provedor: ${providerName(s.providerId)}`;
             <MoneyInput label="VR (R$)" valueCents={vrCents} onChangeCents={setVrCents} />
             <MoneyInput label="Valor (Face) — fallback" valueCents={faceCents} onChangeCents={setFaceCents} />
             <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 4 }}>
-              O sistema usará <Text style={{ fontWeight: "700" }}>VA+VR</Text> se algum deles for maior que zero; caso contrário,
-              usará o Valor (Face).
+              O sistema usará <Text style={{ fontWeight: "700" }}>VA+VR</Text> se algum deles for maior que zero; caso
+              contrário, usará o Valor (Face).
             </Text>
 
             <LabeledInput
@@ -2041,114 +1749,6 @@ Provedor: ${providerName(s.providerId)}`;
 
             <View style={{ flexDirection: "row", gap: 12, marginTop: 12 }}>
               <PrimaryButton title="Adicionar venda" onPress={handleAddSale} />
-            </View>
-
-            {/* ✅ Vendas voltaram aqui */}
-            <View style={{ marginTop: 18 }}>
-              <Text style={{ color: "#fff", fontSize: 16, fontWeight: "800", marginBottom: 8 }}>
-                Últimas vendas {cadastroSales.length ? `(até 20)` : ""}
-              </Text>
-
-              {cadastroSales.length === 0 ? (
-                <Text style={{ color: "#9fb3c8" }}>Nenhuma venda registrada ainda.</Text>
-              ) : (
-                cadastroSales.map((s) => {
-                  const d = new Date(s.dateISO);
-                  const face = (s.faceCents || 0) / 100;
-                  const va = (s.vaCents || 0) / 100;
-                  const vr = (s.vrCents || 0) / 100;
-                  const fee = face * s.salePct;
-                  const payout = face - fee;
-                  const profit = face * (s.salePct - s.retentionPct);
-
-                  const time = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-                  const clientDisp = s.clientName || getClientNameFromSale(s) || "";
-
-                  return (
-                    <View
-                      key={s.id}
-                      style={{
-                        marginBottom: 10,
-                        backgroundColor: "#121a2a",
-                        padding: 12,
-                        borderRadius: 12,
-                        borderColor: "#1f2a44",
-                        borderWidth: 1,
-                      }}
-                    >
-                      <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>
-                        {(clientDisp ? clientDisp + " • " : "") + providerName(s.providerId)} — {d.toLocaleDateString("pt-BR")} {time}
-                      </Text>
-
-                      {va > 0 || vr > 0 ? (
-                        <Text style={{ color: "#9fb3c8" }}>
-                          VA: {currencyBR(va)} · VR: {currencyBR(vr)} · Face: {currencyBR(face)}
-                        </Text>
-                      ) : (
-                        <Text style={{ color: "#9fb3c8" }}>Face: {currencyBR(face)}</Text>
-                      )}
-
-                      <Text style={{ color: "#9fb3c8" }}>
-                        Venda: {(s.salePct * 100).toFixed(2)}% · Retenção: {(s.retentionPct * 100).toFixed(2)}%
-                      </Text>
-
-                      <Text style={{ color: "#dbe7ff", marginTop: 4 }}>Pagar ao cliente: {currencyBR(payout)}</Text>
-
-                      <View style={{ marginTop: 6, flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                        <Text style={{ color: "#7ee787", fontWeight: "800" }}>Lucro: {currencyBR(profit)}</Text>
-
-                        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                          <StatusPill paid={s.paid} paidAtISO={s.paidAtISO} />
-
-                          {!s.paid ? (
-                            <TouchableOpacity
-                              onPress={() => openMarkPaidModal(s)}
-                              style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#16a34a", borderRadius: 8 }}
-                            >
-                              <Text style={{ color: "#fff", fontWeight: "800" }}>Marcar pago</Text>
-                            </TouchableOpacity>
-                          ) : (
-                            <TouchableOpacity
-                              onPress={() => undoPaid(s.id)}
-                              style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#f59e0b", borderRadius: 8 }}
-                            >
-                              <Text style={{ color: "#0b1220", fontWeight: "900" }}>Desfazer</Text>
-                            </TouchableOpacity>
-                          )}
-
-                          <TouchableOpacity
-                            onPress={() => shareNota(s)}
-                            style={{
-                              paddingVertical: 6,
-                              paddingHorizontal: 10,
-                              backgroundColor: "#0f172a",
-                              borderRadius: 8,
-                              borderWidth: 1,
-                              borderColor: "#1f2a44",
-                            }}
-                          >
-                            <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>Gerar nota</Text>
-                          </TouchableOpacity>
-
-                          <TouchableOpacity
-                            onPress={() => openEdit(s)}
-                            style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#2563eb", borderRadius: 8 }}
-                          >
-                            <Text style={{ color: "#fff", fontWeight: "800" }}>Editar</Text>
-                          </TouchableOpacity>
-
-                          <TouchableOpacity
-                            onPress={() => handleDeleteSale(s.id)}
-                            style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#dc2626", borderRadius: 8 }}
-                          >
-                            <Text style={{ color: "#fff", fontWeight: "800" }}>Apagar</Text>
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                    </View>
-                  );
-                })
-              )}
             </View>
           </ScrollView>
         ) : tab === "resumo" ? (
@@ -2188,9 +1788,7 @@ Provedor: ${providerName(s.providerId)}`;
 
             <BarsChart
               data={seriesYearProfitResumo}
-              title={`Lucro por mês • ${currentYear}${
-                providerFilterResumo !== "all" ? " — " + providerName(providerFilterResumo) : ""
-              }`}
+              title={`Lucro por mês • ${currentYear}${providerFilterResumo !== "all" ? " — " + providerName(providerFilterResumo) : ""}`}
             />
           </ScrollView>
         ) : tab === "vendas" ? (
@@ -2497,5 +2095,17 @@ Provedor: ${providerName(s.providerId)}`;
         </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+/** =========================
+ *  Export wrapper
+ *  ========================= */
+export default function App() {
+  if (!supabaseEnvOk) return <DebugEnvScreen />;
+  return (
+    <ErrorBoundary>
+      <AppInner />
+    </ErrorBoundary>
   );
 }
