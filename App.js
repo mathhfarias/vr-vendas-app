@@ -1,4 +1,3 @@
-// App.js
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -15,82 +14,20 @@ import {
   View,
   Modal,
 } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 
-/** =========================
- *  SUPABASE (EMAIL/SENHA)
- *  ========================= */
-import "react-native-url-polyfill/auto";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as FileSystem from "expo-file-system";
 import { createClient } from "@supabase/supabase-js";
 
+/** =========================
+ *  SUPABASE AUTH (EMAIL + SENHA)
+ *  ========================= */
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
-const supabaseEnvOk = !!SUPABASE_URL && !!SUPABASE_ANON_KEY;
+const supabase =
+  SUPABASE_URL && SUPABASE_ANON_KEY ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
-const supabase = createClient(SUPABASE_URL || "http://localhost", SUPABASE_ANON_KEY || "anon", {
-  auth: {
-    storage: AsyncStorage,
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: Platform.OS === "web",
-  },
-});
-
-/** =========================
- *  ANTI-TELA BRANCA
- *  ========================= */
-class ErrorBoundary extends React.Component {
-  constructor(props) {
-    super(props);
-    this.state = { error: null };
-  }
-  componentDidCatch(error) {
-    this.setState({ error });
-  }
-  render() {
-    if (this.state.error) {
-      return (
-        <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220", padding: 16 }}>
-          <Text style={{ color: "#fff", fontSize: 18, fontWeight: "800" }}>Erro no App</Text>
-          <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
-            {String(this.state.error?.message || this.state.error)}
-          </Text>
-          <Text style={{ color: "#6f8299", marginTop: 12 }}>
-            Dica: no navegador (Netlify), aperte F12 → Console para ver o stack trace.
-          </Text>
-        </SafeAreaView>
-      );
-    }
-    return this.props.children;
-  }
-}
-
-function DebugEnvScreen() {
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220", padding: 16 }}>
-      <Text style={{ color: "#fff", fontSize: 18, fontWeight: "800" }}>Configuração faltando</Text>
-      <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
-        As variáveis do Supabase não chegaram no build (estão vazias no Netlify).
-      </Text>
-
-      <View style={{ marginTop: 12 }}>
-        <Text style={{ color: "#6f8299" }}>No Netlify, preencha o VALUE de:</Text>
-        <Text style={{ color: "#dbe7ff", marginTop: 6 }}>EXPO_PUBLIC_SUPABASE_URL</Text>
-        <Text style={{ color: "#dbe7ff" }}>EXPO_PUBLIC_SUPABASE_ANON_KEY</Text>
-
-        <Text style={{ color: "#6f8299", marginTop: 12 }}>
-          Depois: Deploys → Trigger deploy (redeploy). Plataforma: {Platform.OS}
-        </Text>
-      </View>
-    </SafeAreaView>
-  );
-}
-
-/** =========================
- *  AUTH (SUPABASE EMAIL/SENHA)
- *  ========================= */
-const AUTH_SESSION_KEY = "@vr_auth_session_v3"; // compat com seu "manter conectado"
 const normalizeEmail = (s) => String(s || "").trim().toLowerCase();
 
 /** =========================
@@ -110,6 +47,9 @@ const PROVIDERS = [
 const STORAGE_SALES = "@vr_sales_v7";
 const STORAGE_CLIENTS = "@vr_clients_v4";
 const MONTHS = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+
+/** storage por usuário logado */
+const keyForUser = (baseKey, userId) => `${baseKey}_${String(userId || "anon")}`;
 
 /** =========================
  *  Utils
@@ -705,90 +645,26 @@ function recalcClientAggregates(clientsArr, salesArr) {
 }
 
 /** =========================
- *  Helper: salvar e compartilhar arquivo (sem FileSystem fixo no web)
+ *  LOGIN SCREEN (SUPABASE)
  *  ========================= */
-async function writeAndShareTextFile(fileName, content, mime = "text/plain;charset=utf-8;") {
-  if (Platform.OS === "web") {
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    return;
-  }
-
-  const FileSystem = await import("expo-file-system");
-  const uri = FileSystem.documentDirectory + fileName;
-  await FileSystem.writeAsStringAsync(uri, content);
-
-  try {
-    const Sharing = await import("expo-sharing");
-    if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri);
-    else Alert.alert("Exportado", `Arquivo salvo em: ${uri}`);
-  } catch {
-    Alert.alert("Exportado", `Arquivo salvo em: ${uri}`);
-  }
-}
-
-/** =========================
- *  LOGIN SCREEN (EMAIL/SENHA - SUPABASE)
- *  ========================= */
-function LoginScreen({ onLogin }) {
+function LoginScreen() {
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
-  const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
 
   const doLogin = async () => {
+    if (!supabase) return Alert.alert("Erro", "Supabase não configurado (URL/ANON_KEY).");
     const e = normalizeEmail(email);
     if (!e) return Alert.alert("Atenção", "Informe o e-mail.");
     if (!pass || pass.length < 4) return Alert.alert("Atenção", "Informe a senha.");
 
     setLoading(true);
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({ email: e, password: pass });
-      if (error) {
-        Alert.alert("Login inválido", error.message);
-        return;
-      }
-
-      if (remember) {
-        await AsyncStorage.setItem(
-          AUTH_SESSION_KEY,
-          JSON.stringify({ logged: true, email: e, at: new Date().toISOString() })
-        );
-      } else {
-        await AsyncStorage.removeItem(AUTH_SESSION_KEY);
-      }
-
+      const { error } = await supabase.auth.signInWithPassword({ email: e, password: pass });
+      if (error) return Alert.alert("Login inválido", error.message);
       setPass("");
-      onLogin(data?.user?.email || e);
-    } catch (err) {
-      Alert.alert("Erro", String(err?.message || err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const doRegister = async () => {
-    const e = normalizeEmail(email);
-    if (!e) return Alert.alert("Atenção", "Informe o e-mail.");
-    if (!pass || pass.length < 6) return Alert.alert("Atenção", "Senha deve ter ao menos 6 caracteres.");
-
-    setLoading(true);
-    try {
-      const { error } = await supabase.auth.signUp({ email: e, password: pass });
-      if (error) {
-        Alert.alert("Erro", error.message);
-        return;
-      }
-      Alert.alert("Conta criada", "Agora faça login com seu e-mail e senha.");
-    } catch (err) {
-      Alert.alert("Erro", String(err?.message || err));
+    } catch {
+      Alert.alert("Erro", "Falha ao fazer login.");
     } finally {
       setLoading(false);
     }
@@ -808,14 +684,14 @@ function LoginScreen({ onLogin }) {
             }}
           >
             <Text style={{ color: "#fff", fontSize: 22, fontWeight: "800" }}>VR Vendas</Text>
-            <Text style={{ color: "#9fb3c8", marginTop: 4 }}>Entre com e-mail e senha</Text>
+            <Text style={{ color: "#9fb3c8", marginTop: 4 }}>Entre com seu e-mail e senha</Text>
 
             <LabeledInput
               label="E-mail"
               value={email}
               onChangeText={setEmail}
-              placeholder="seuemail@dominio.com"
-              keyboardType={Platform.OS === "web" ? "default" : "email-address"}
+              placeholder="email@dominio.com"
+              keyboardType="email-address"
               autoCapitalize="none"
             />
 
@@ -823,27 +699,18 @@ function LoginScreen({ onLogin }) {
               label="Senha"
               value={pass}
               onChangeText={setPass}
-              placeholder="••••••"
+              placeholder="••••"
               keyboardType={kb()}
               autoCapitalize="none"
               secure
             />
 
-            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 10 }}>
-              <Switch value={remember} onValueChange={setRemember} />
-              <Text style={{ color: "#dbe7ff", marginLeft: 8, fontWeight: "600" }}>Manter conectado</Text>
-            </View>
-
             <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
               <PrimaryButton title={loading ? "Entrando..." : "Entrar"} onPress={doLogin} />
             </View>
 
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
-              <SecondaryButton title={loading ? "Aguarde..." : "Criar conta"} onPress={doRegister} />
-            </View>
-
-            <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 12 }}>
-              Dica: para o admin ter acesso no celular e no seu, usem o mesmo login (e-mail/senha).
+            <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 10 }}>
+              (Os usuários são criados no painel do Supabase: Authentication → Users)
             </Text>
           </View>
         </ScrollView>
@@ -853,53 +720,43 @@ function LoginScreen({ onLogin }) {
 }
 
 /** =========================
- *  App (Inner)
+ *  App
  *  ========================= */
-function AppInner() {
+export default function App() {
   const nowRef = useRef(new Date());
   const now = nowRef.current;
 
-  /** ====== AUTH STATE ====== */
+  /** ====== AUTH STATE (SUPABASE) ====== */
   const [authChecked, setAuthChecked] = useState(false);
-  const [isLogged, setIsLogged] = useState(false);
-  const [loggedEmail, setLoggedEmail] = useState("");
+  const [user, setUser] = useState(null);
 
   useEffect(() => {
     (async () => {
       try {
-        // 1) tenta sessão do Supabase
-        const { data } = await supabase.auth.getSession();
-        const sessEmail = normalizeEmail(data?.session?.user?.email);
-
-        if (sessEmail) {
-          setIsLogged(true);
-          setLoggedEmail(sessEmail);
-        } else {
-          // 2) fallback: seu "manter conectado" (caso o supabase ainda não tenha setado)
-          const raw = await AsyncStorage.getItem(AUTH_SESSION_KEY);
-          if (raw) {
-            const s = JSON.parse(raw);
-            const e = normalizeEmail(s?.email);
-            if (s?.logged && e) {
-              setIsLogged(true);
-              setLoggedEmail(e);
-            }
-          }
+        if (!supabase) {
+          setAuthChecked(true);
+          return;
         }
+
+        const { data } = await supabase.auth.getSession();
+        setUser(data.session?.user ?? null);
+
+        const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+          setUser(session?.user ?? null);
+        });
+
+        setAuthChecked(true);
+
+        return () => listener?.subscription?.unsubscribe?.();
       } catch {
-        // ignora
+        setAuthChecked(true);
       }
-      setAuthChecked(true);
     })();
   }, []);
 
   const handleLogout = async () => {
-    try {
-      await supabase.auth.signOut();
-    } catch {}
-    await AsyncStorage.removeItem(AUTH_SESSION_KEY);
-    setIsLogged(false);
-    setLoggedEmail("");
+    if (!supabase) return;
+    await supabase.auth.signOut();
   };
 
   /** ===== Abas ===== */
@@ -964,15 +821,16 @@ function AppInner() {
   const [cliPixKey, setCliPixKey] = useState("");
   const [cliProviderId, setCliProviderId] = useState(PROVIDERS[0].id);
 
-  /** ===== Load local (por enquanto) =====
-   *  OBS: Para você ver vendas em tempo real entre você e sua esposa,
-   *  a gente vai salvar no Supabase depois (tabela sales/clients com userId).
-   */
+  /** ===== Load (por usuário logado) ===== */
   useEffect(() => {
-    if (!isLogged) return;
+    if (!user?.id) return;
+
     (async () => {
-      const rawS = await AsyncStorage.getItem(STORAGE_SALES);
-      const rawC = await AsyncStorage.getItem(STORAGE_CLIENTS);
+      const salesKey = keyForUser(STORAGE_SALES, user.id);
+      const clientsKey = keyForUser(STORAGE_CLIENTS, user.id);
+
+      const rawS = await AsyncStorage.getItem(salesKey);
+      const rawC = await AsyncStorage.getItem(clientsKey);
 
       const loadedSales = rawS ? JSON.parse(rawS) : [];
       const loadedClients = rawC ? JSON.parse(rawC) : [];
@@ -981,16 +839,24 @@ function AppInner() {
 
       setSales(loadedSales);
       setClients(fixedClients);
-      await AsyncStorage.setItem(STORAGE_CLIENTS, JSON.stringify(fixedClients));
+
+      await AsyncStorage.setItem(clientsKey, JSON.stringify(fixedClients));
     })().catch(() => {});
-  }, [isLogged]);
+  }, [user?.id]);
 
   const persistClients = async (arr) => {
+    if (!user?.id) return;
+    const clientsKey = keyForUser(STORAGE_CLIENTS, user.id);
     setClients(arr);
-    await AsyncStorage.setItem(STORAGE_CLIENTS, JSON.stringify(arr));
+    await AsyncStorage.setItem(clientsKey, JSON.stringify(arr));
   };
 
   const persistSalesAndRecalc = async (salesArr, clientsBaseOverride = null) => {
+    if (!user?.id) return;
+
+    const salesKey = keyForUser(STORAGE_SALES, user.id);
+    const clientsKey = keyForUser(STORAGE_CLIENTS, user.id);
+
     const base = clientsBaseOverride ?? clients;
     const recalced = recalcClientAggregates(base, salesArr);
 
@@ -998,8 +864,8 @@ function AppInner() {
     setClients(recalced);
 
     await AsyncStorage.multiSet([
-      [STORAGE_SALES, JSON.stringify(salesArr)],
-      [STORAGE_CLIENTS, JSON.stringify(recalced)],
+      [salesKey, JSON.stringify(salesArr)],
+      [clientsKey, JSON.stringify(recalced)],
     ]);
   };
 
@@ -1194,7 +1060,29 @@ function AppInner() {
 
     const csv = [header.join(";"), ...rows].join("\n");
     const fileName = `vendas-${year}-${pad2(month)}.csv`;
-    await writeAndShareTextFile(fileName, csv, "text/csv;charset=utf-8;");
+
+    if (Platform.OS === "web") {
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      return;
+    }
+
+    const uri = FileSystem.documentDirectory + fileName;
+    await FileSystem.writeAsStringAsync(uri, csv);
+    try {
+      const Sharing = await import("expo-sharing");
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri);
+      else Alert.alert("Exportado", `Arquivo salvo em: ${uri}`);
+    } catch {
+      Alert.alert("Exportado", `Arquivo salvo em: ${uri}\n(Dica: instale 'expo-sharing' para compartilhar)`);
+    }
   };
 
   /** ===== Filtros & Totais ===== */
@@ -1308,8 +1196,28 @@ Pagar ao cliente: ${currencyBR(payoff)}
 Lucro: ${currencyBR(profit)}
 Provedor: ${providerName(s.providerId)}`;
 
-    const fileName = `nota-${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${s.id}.txt`;
-    await writeAndShareTextFile(fileName, txt, "text/plain;charset=utf-8;");
+    if (Platform.OS === "web") {
+      const blob = new Blob([txt], { type: "text/plain;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `nota-${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${s.id}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      return;
+    }
+
+    const uri = FileSystem.documentDirectory + `nota-${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${s.id}.txt`;
+    await FileSystem.writeAsStringAsync(uri, txt);
+    try {
+      const Sharing = await import("expo-sharing");
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri);
+      else Alert.alert("Gerado", `Arquivo salvo em: ${uri}`);
+    } catch {
+      Alert.alert("Gerado", `Arquivo salvo em: ${uri}\n(Dica: instale 'expo-sharing' para compartilhar)`);
+    }
   };
 
   /** ===== Editar venda ===== */
@@ -1542,8 +1450,8 @@ Provedor: ${providerName(s.providerId)}`;
 
               {s.paid && (
                 <Text style={{ color: "#9fb3c8", marginTop: 2 }}>
-                  Pago {s.paidAmountCents != null ? `(${currencyBR((s.paidAmountCents || 0) / 100)}) ` : ""}em{" "}
-                  {new Date(s.paidAtISO).toLocaleDateString("pt-BR")}
+                  Pago {s.paidAmountCents != null ? `(${currencyBR((s.paidAmountCents || 0) / 100)}) ` : ""}
+                  em {new Date(s.paidAtISO).toLocaleDateString("pt-BR")}
                   {s.paidMethod ? ` • ${s.paidMethod.toUpperCase()}` : ""}
                   {s.paidNotes ? ` — ${s.paidNotes}` : ""}
                 </Text>
@@ -1613,7 +1521,7 @@ Provedor: ${providerName(s.providerId)}`;
     );
   }
 
-  /** ===== Se ainda não checou auth ===== */
+  /** ===== Se Supabase não está configurado ===== */
   if (!authChecked) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220", justifyContent: "center", alignItems: "center" }}>
@@ -1622,16 +1530,24 @@ Provedor: ${providerName(s.providerId)}`;
     );
   }
 
-  /** ===== Se não logado: Login ===== */
-  if (!isLogged) {
+  if (!supabase) {
     return (
-      <LoginScreen
-        onLogin={(email) => {
-          setIsLogged(true);
-          setLoggedEmail(normalizeEmail(email));
-        }}
-      />
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220", justifyContent: "center", padding: 18 }}>
+        <View style={{ backgroundColor: "#0f172a", borderWidth: 1, borderColor: "#1f2a44", borderRadius: 18, padding: 16 }}>
+          <Text style={{ color: "#fff", fontSize: 18, fontWeight: "800" }}>Configuração incompleta</Text>
+          <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
+            Falta configurar no Netlify/Expo:
+            {"\n"}- EXPO_PUBLIC_SUPABASE_URL
+            {"\n"}- EXPO_PUBLIC_SUPABASE_ANON_KEY
+          </Text>
+        </View>
+      </SafeAreaView>
     );
+  }
+
+  /** ===== Se não logado: Login ===== */
+  if (!user) {
+    return <LoginScreen />;
   }
 
   /** ===== UI principal (logado) ===== */
@@ -1653,7 +1569,7 @@ Provedor: ${providerName(s.providerId)}`;
         >
           <View>
             <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>VR Vendas</Text>
-            <Text style={{ color: "#6f8299", fontSize: 12 }}>Logado como: {loggedEmail || "—"}</Text>
+            <Text style={{ color: "#6f8299", fontSize: 12 }}>Logado como: {user?.email || "—"}</Text>
           </View>
 
           <TouchableOpacity
@@ -2076,7 +1992,12 @@ Provedor: ${providerName(s.providerId)}`;
                   ]}
                 />
 
-                <PixKeyInput label="Chave PIX" pixType={editCliPixType} value={editCliPixKey} onChange={setEditCliPixKey} />
+                <PixKeyInput
+                  label="Chave PIX"
+                  pixType={editCliPixType}
+                  value={editCliPixKey}
+                  onChange={setEditCliPixKey}
+                />
 
                 <Select
                   label="Provedor padrão"
@@ -2095,17 +2016,5 @@ Provedor: ${providerName(s.providerId)}`;
         </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>
-  );
-}
-
-/** =========================
- *  Export wrapper
- *  ========================= */
-export default function App() {
-  if (!supabaseEnvOk) return <DebugEnvScreen />;
-  return (
-    <ErrorBoundary>
-      <AppInner />
-    </ErrorBoundary>
   );
 }
