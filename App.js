@@ -13,6 +13,7 @@ import {
   TouchableOpacity,
   View,
   Modal,
+  AppState,
 } from "react-native";
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -20,21 +21,18 @@ import * as FileSystem from "expo-file-system";
 import { createClient } from "@supabase/supabase-js";
 
 /** =========================
- *  SUPABASE AUTH (EMAIL + SENHA)
+ *  SUPABASE
  *  ========================= */
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
-const supabase =
-  SUPABASE_URL && SUPABASE_ANON_KEY ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
-
-const normalizeEmail = (s) => String(s || "").trim().toLowerCase();
+const supabase = createClient(SUPABASE_URL || "", SUPABASE_ANON_KEY || "");
 
 /** =========================
  *  Constantes do App
  *  ========================= */
 const PROVIDERS = [
-  { id: "alelo", name: "Alelo", retentionPct: 0.065 },
+  { id: "alelo", name: "Alelo", retentionPct: 0.069 },
   { id: "ticket", name: "Ticket", retentionPct: 0.05 },
   { id: "vrb", name: "VR Benefícios", retentionPct: 0.05 },
   { id: "pluxee", name: "Pluxee", retentionPct: 0.055 },
@@ -44,12 +42,10 @@ const PROVIDERS = [
   { id: "swile", name: "Swile", retentionPct: 0.038 },
 ];
 
-const STORAGE_SALES = "@vr_sales_v7";
-const STORAGE_CLIENTS = "@vr_clients_v4";
 const MONTHS = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
 
-/** storage por usuário logado */
-const keyForUser = (baseKey, userId) => `${baseKey}_${String(userId || "anon")}`;
+// Clientes seguem local (por usuário)
+const STORAGE_CLIENTS_PREFIX = "@vr_clients_v5_user_";
 
 /** =========================
  *  Utils
@@ -60,6 +56,8 @@ const currencyBR = (v) =>
 const providerName = (id) => PROVIDERS.find((p) => p.id === id)?.name ?? id;
 const pad2 = (n) => String(n).padStart(2, "0");
 const daysInMonth = (y, m1to12) => new Date(y, m1to12, 0).getDate();
+
+const normalizeEmail = (s) => String(s || "").trim().toLowerCase();
 
 /** ---- Máscara de dinheiro ---- */
 function moneyToCents(str) {
@@ -610,7 +608,7 @@ function StatusPill({ paid, paidAtISO }) {
 }
 
 /** =========================
- *  Recalc de agregados do cliente (sempre consistente)
+ *  Recalc de agregados do cliente (local)
  *  ========================= */
 function recalcClientAggregates(clientsArr, salesArr) {
   const byId = new Map();
@@ -645,29 +643,58 @@ function recalcClientAggregates(clientsArr, salesArr) {
 }
 
 /** =========================
- *  LOGIN SCREEN (SUPABASE)
+ *  AUTH SCREEN (EMAIL/SENHA - SUPABASE)
  *  ========================= */
-function LoginScreen() {
+function AuthScreen({ onLogged }) {
+  const [mode, setMode] = useState("login"); // login | signup
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
+  const [pass2, setPass2] = useState("");
   const [loading, setLoading] = useState(false);
 
   const doLogin = async () => {
-    if (!supabase) return Alert.alert("Erro", "Supabase não configurado (URL/ANON_KEY).");
     const e = normalizeEmail(email);
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+      return Alert.alert("Configuração faltando", "Defina EXPO_PUBLIC_SUPABASE_URL e EXPO_PUBLIC_SUPABASE_ANON_KEY.");
+    }
     if (!e) return Alert.alert("Atenção", "Informe o e-mail.");
-    if (!pass || pass.length < 4) return Alert.alert("Atenção", "Informe a senha.");
+    if (!pass) return Alert.alert("Atenção", "Informe a senha.");
 
     setLoading(true);
-    try {
-      const { error } = await supabase.auth.signInWithPassword({ email: e, password: pass });
-      if (error) return Alert.alert("Login inválido", error.message);
-      setPass("");
-    } catch {
-      Alert.alert("Erro", "Falha ao fazer login.");
-    } finally {
-      setLoading(false);
+    const { data, error } = await supabase.auth.signInWithPassword({ email: e, password: pass });
+    setLoading(false);
+
+    if (error) return Alert.alert("Erro", error.message);
+    if (data?.session) onLogged();
+  };
+
+  const doSignup = async () => {
+    const e = normalizeEmail(email);
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+      return Alert.alert("Configuração faltando", "Defina EXPO_PUBLIC_SUPABASE_URL e EXPO_PUBLIC_SUPABASE_ANON_KEY.");
     }
+    if (!e) return Alert.alert("Atenção", "Informe o e-mail.");
+    if (!pass || pass.length < 6) return Alert.alert("Atenção", "Senha deve ter ao menos 6 caracteres.");
+    if (pass !== pass2) return Alert.alert("Atenção", "As senhas não conferem.");
+
+    setLoading(true);
+    const { data, error } = await supabase.auth.signUp({ email: e, password: pass });
+    setLoading(false);
+
+    if (error) return Alert.alert("Erro", error.message);
+
+    // Tenta criar profile default (se política permitir)
+    try {
+      const uid = data?.user?.id;
+      if (uid) {
+        await supabase.from("profiles").insert([{ id: uid, role: "user" }]);
+      }
+    } catch {}
+
+    Alert.alert("Ok", "Conta criada! Se o Supabase exigir confirmação por e-mail, confirme e depois faça login.");
+    setMode("login");
+    setPass("");
+    setPass2("");
   };
 
   return (
@@ -684,14 +711,16 @@ function LoginScreen() {
             }}
           >
             <Text style={{ color: "#fff", fontSize: 22, fontWeight: "800" }}>VR Vendas</Text>
-            <Text style={{ color: "#9fb3c8", marginTop: 4 }}>Entre com seu e-mail e senha</Text>
+            <Text style={{ color: "#9fb3c8", marginTop: 4 }}>
+              {mode === "login" ? "Entre com e-mail e senha" : "Crie sua conta"}
+            </Text>
 
             <LabeledInput
               label="E-mail"
               value={email}
               onChangeText={setEmail}
-              placeholder="email@dominio.com"
-              keyboardType="email-address"
+              placeholder="seuemail@dominio.com"
+              keyboardType={Platform.OS === "web" ? "default" : "email-address"}
               autoCapitalize="none"
             />
 
@@ -699,18 +728,45 @@ function LoginScreen() {
               label="Senha"
               value={pass}
               onChangeText={setPass}
-              placeholder="••••"
+              placeholder="••••••••"
               keyboardType={kb()}
               autoCapitalize="none"
               secure
             />
 
+            {mode === "signup" && (
+              <LabeledInput
+                label="Confirmar senha"
+                value={pass2}
+                onChangeText={setPass2}
+                placeholder="••••••••"
+                keyboardType={kb()}
+                autoCapitalize="none"
+                secure
+              />
+            )}
+
             <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
-              <PrimaryButton title={loading ? "Entrando..." : "Entrar"} onPress={doLogin} />
+              {mode === "login" ? (
+                <PrimaryButton title={loading ? "Entrando..." : "Entrar"} onPress={doLogin} />
+              ) : (
+                <PrimaryButton title={loading ? "Criando..." : "Criar conta"} onPress={doSignup} />
+              )}
             </View>
 
-            <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 10 }}>
-              (Os usuários são criados no painel do Supabase: Authentication → Users)
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+              <SecondaryButton
+                title={mode === "login" ? "Criar conta" : "Já tenho conta"}
+                onPress={() => {
+                  setMode((m) => (m === "login" ? "signup" : "login"));
+                  setPass("");
+                  setPass2("");
+                }}
+              />
+            </View>
+
+            <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 12 }}>
+              Dica: se ficar “sem dados”, verifique as env vars do Supabase no deploy.
             </Text>
           </View>
         </ScrollView>
@@ -726,38 +782,13 @@ export default function App() {
   const nowRef = useRef(new Date());
   const now = nowRef.current;
 
-  /** ====== AUTH STATE (SUPABASE) ====== */
+  /** ===== sessão/usuário ===== */
   const [authChecked, setAuthChecked] = useState(false);
-  const [user, setUser] = useState(null);
+  const [session, setSession] = useState(null);
+  const user = session?.user || null;
 
-  useEffect(() => {
-    (async () => {
-      try {
-        if (!supabase) {
-          setAuthChecked(true);
-          return;
-        }
-
-        const { data } = await supabase.auth.getSession();
-        setUser(data.session?.user ?? null);
-
-        const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-          setUser(session?.user ?? null);
-        });
-
-        setAuthChecked(true);
-
-        return () => listener?.subscription?.unsubscribe?.();
-      } catch {
-        setAuthChecked(true);
-      }
-    })();
-  }, []);
-
-  const handleLogout = async () => {
-    if (!supabase) return;
-    await supabase.auth.signOut();
-  };
+  /** ===== role ===== */
+  const [role, setRole] = useState("user"); // user | admin
 
   /** ===== Abas ===== */
   const [tab, setTab] = useState("cadastro");
@@ -821,53 +852,169 @@ export default function App() {
   const [cliPixKey, setCliPixKey] = useState("");
   const [cliProviderId, setCliProviderId] = useState(PROVIDERS[0].id);
 
-  /** ===== Load (por usuário logado) ===== */
+  /** =========================
+   *  AUTH SESSION
+   *  ========================= */
+  useEffect(() => {
+    let sub;
+    (async () => {
+      const { data } = await supabase.auth.getSession();
+      setSession(data?.session ?? null);
+
+      const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
+        setSession(newSession);
+      });
+      sub = listener?.subscription;
+
+      setAuthChecked(true);
+    })();
+
+    return () => sub?.unsubscribe?.();
+  }, []);
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    setSession(null);
+    setRole("user");
+    setSales([]);
+    setClients([]);
+  };
+
+  /** =========================
+   *  ROLE (profiles)
+   *  ========================= */
+  const fetchRole = async () => {
+    try {
+      if (!user?.id) return setRole("user");
+
+      const { data, error } = await supabase.from("profiles").select("role").eq("id", user.id).single();
+
+      if (error || !data?.role) {
+        // tenta criar profile default (se permitido)
+        try {
+          await supabase.from("profiles").insert([{ id: user.id, role: "user" }]);
+        } catch {}
+        setRole("user");
+        return;
+      }
+      setRole(data.role === "admin" ? "admin" : "user");
+    } catch {
+      setRole("user");
+    }
+  };
+
+  /** =========================
+   *  SALES (Supabase)
+   *  ========================= */
+  const mapRowToSale = (r) => ({
+    id: r.id,
+    ownerId: r.owner_id,
+    dateISO: r.date_at,
+    clientId: r.client_id || null, // local ajuda agregados do usuário
+    clientName: r.client_name || "",
+    providerId: r.provider_id,
+    faceCents: r.face_cents,
+    vaCents: r.va_cents || 0,
+    vrCents: r.vr_cents || 0,
+    salePct: Number(r.sale_pct),
+    retentionPct: Number(r.retention_pct),
+    paid: !!r.paid,
+    paidAtISO: r.paid_at || null,
+    paidAmountCents: r.paid_amount_cents ?? null,
+    paidMethod: r.paid_method ?? null,
+    paidNotes: r.paid_notes ?? null,
+  });
+
+  const loadSalesFromSupabase = async () => {
+    if (!user?.id) return;
+
+    const { data, error } = await supabase
+      .from("sales")
+      .select("*")
+      .order("date_at", { ascending: false });
+
+    if (error) {
+      Alert.alert("Erro", "Não consegui carregar as vendas do Supabase.");
+      return;
+    }
+
+    const mapped = (data || []).map(mapRowToSale);
+    setSales(mapped);
+
+    // Recalcula agregados dos clientes locais com base nas vendas carregadas
+    // (para admin: clientes locais continuam sendo só do admin; ok)
+    const recalced = recalcClientAggregates(clients, mapped);
+    setClients(recalced);
+
+    // cache rápido
+    try {
+      await AsyncStorage.setItem(`@vr_sales_cache_${user.id}`, JSON.stringify(mapped));
+    } catch {}
+  };
+
+  /** Auto-refresh: ao voltar pro app / trocar aba / a cada 20s */
+  useEffect(() => {
+    if (!user?.id) return;
+
+    let mounted = true;
+
+    const restoreCache = async () => {
+      try {
+        const raw = await AsyncStorage.getItem(`@vr_sales_cache_${user.id}`);
+        if (raw && mounted) setSales(JSON.parse(raw));
+      } catch {}
+    };
+
+    restoreCache();
+    loadSalesFromSupabase();
+
+    const appStateSub = AppState.addEventListener("change", (state) => {
+      if (state === "active") loadSalesFromSupabase();
+    });
+
+    const interval = setInterval(() => {
+      loadSalesFromSupabase();
+    }, 20000);
+
+    return () => {
+      mounted = false;
+      appStateSub?.remove?.();
+      clearInterval(interval);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  /** =========================
+   *  CLIENTS (local por usuário)
+   *  ========================= */
+  const clientsKey = user?.id ? `${STORAGE_CLIENTS_PREFIX}${user.id}` : null;
+
+  const persistClients = async (arr) => {
+    setClients(arr);
+    if (!clientsKey) return;
+    await AsyncStorage.setItem(clientsKey, JSON.stringify(arr));
+  };
+
+  const loadClientsLocal = async () => {
+    if (!clientsKey) return;
+    const rawC = await AsyncStorage.getItem(clientsKey);
+    const loadedClients = rawC ? JSON.parse(rawC) : [];
+    const fixed = recalcClientAggregates(loadedClients, sales);
+    setClients(fixed);
+    await AsyncStorage.setItem(clientsKey, JSON.stringify(fixed));
+  };
+
+  /** Quando logar: busca role + carrega clientes locais + carrega vendas */
   useEffect(() => {
     if (!user?.id) return;
 
     (async () => {
-      const salesKey = keyForUser(STORAGE_SALES, user.id);
-      const clientsKey = keyForUser(STORAGE_CLIENTS, user.id);
-
-      const rawS = await AsyncStorage.getItem(salesKey);
-      const rawC = await AsyncStorage.getItem(clientsKey);
-
-      const loadedSales = rawS ? JSON.parse(rawS) : [];
-      const loadedClients = rawC ? JSON.parse(rawC) : [];
-
-      const fixedClients = recalcClientAggregates(loadedClients, loadedSales);
-
-      setSales(loadedSales);
-      setClients(fixedClients);
-
-      await AsyncStorage.setItem(clientsKey, JSON.stringify(fixedClients));
-    })().catch(() => {});
+      await fetchRole();
+      await loadClientsLocal();
+      await loadSalesFromSupabase();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
-
-  const persistClients = async (arr) => {
-    if (!user?.id) return;
-    const clientsKey = keyForUser(STORAGE_CLIENTS, user.id);
-    setClients(arr);
-    await AsyncStorage.setItem(clientsKey, JSON.stringify(arr));
-  };
-
-  const persistSalesAndRecalc = async (salesArr, clientsBaseOverride = null) => {
-    if (!user?.id) return;
-
-    const salesKey = keyForUser(STORAGE_SALES, user.id);
-    const clientsKey = keyForUser(STORAGE_CLIENTS, user.id);
-
-    const base = clientsBaseOverride ?? clients;
-    const recalced = recalcClientAggregates(base, salesArr);
-
-    setSales(salesArr);
-    setClients(recalced);
-
-    await AsyncStorage.multiSet([
-      [salesKey, JSON.stringify(salesArr)],
-      [clientsKey, JSON.stringify(recalced)],
-    ]);
-  };
 
   /** ===== Helpers de selects ===== */
   const availableYears = useMemo(() => {
@@ -898,17 +1045,12 @@ export default function App() {
   const hourOptions = useMemo(() => Array.from({ length: 24 }, (_, h) => ({ label: pad2(h), value: h })), []);
   const minuteOptions = useMemo(() => Array.from({ length: 12 }, (_, i) => i * 5).map((m) => ({ label: pad2(m), value: m })), []);
 
-  /** ===== Clientes ===== */
+  /** ===== Clientes (local) ===== */
   const clientsOptions = useMemo(
     () => [{ label: "Sem cliente", value: "none" }, ...clients.map((c) => ({ label: c.name, value: c.id }))],
     [clients]
   );
   const getClientById = (id) => clients.find((c) => c.id === id);
-  const getClientNameFromSale = (s) => {
-    if (s.clientName) return s.clientName;
-    if (s.clientId) return getClientById(s.clientId)?.name ?? "";
-    return "";
-  };
 
   /** Ajusta provedor ao escolher cliente */
   useEffect(() => {
@@ -919,7 +1061,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId]);
 
-  /** ===== ADD CLIENTE ===== */
+  /** ===== ADD CLIENTE (local) ===== */
   const handleAddClient = async () => {
     const name = (cliName || "").trim();
     if (!name) return Alert.alert("Atenção", "Informe o nome do cliente.");
@@ -952,11 +1094,13 @@ export default function App() {
     Alert.alert("Pronto", "Cliente cadastrado!");
   };
 
-  /** ===== ADD VENDA ===== */
+  /** ===== ADD VENDA (Supabase) ===== */
   const derivedFaceCents = (vaCents || 0) + (vrCents || 0);
   const faceCentsToUse = derivedFaceCents > 0 ? derivedFaceCents : faceCents || 0;
 
   const handleAddSale = async () => {
+    if (!user?.id) return;
+
     const face = faceCentsToUse / 100;
     const salePct = pctStrToFloat(salePctStr);
 
@@ -982,25 +1126,35 @@ export default function App() {
 
     const cli = clientId !== "none" ? getClientById(clientId) : null;
 
-    const sale = {
-      id: Math.random().toString(36).slice(2),
-      dateISO: d.toISOString(),
-      clientId: clientId !== "none" ? clientId : null,
-      clientName: cli?.name ?? "",
-      providerId,
-      faceCents: faceCentsToUse,
-      vaCents: vaCents || 0,
-      vrCents: vrCents || 0,
-      salePct,
-      retentionPct: retention,
+    const insertRow = {
+      owner_id: user.id,
+      date_at: d.toISOString(),
+
+      client_id: clientId !== "none" ? String(clientId) : null,
+      client_name: cli?.name ?? "",
+
+      provider_id: providerId,
+
+      face_cents: faceCentsToUse,
+      va_cents: vaCents || 0,
+      vr_cents: vrCents || 0,
+
+      sale_pct: salePct,
+      retention_pct: retention,
+
       paid: false,
-      paidAtISO: null,
-      paidAmountCents: null,
-      paidMethod: null,
-      paidNotes: null,
     };
 
-    await persistSalesAndRecalc([sale, ...sales]);
+    const { error } = await supabase.from("sales").insert([insertRow]);
+
+    if (error) return Alert.alert("Erro ao salvar", error.message);
+
+    // limpa só campos de valores (mantém cliente/provedor)
+    setVaCents(0);
+    setVrCents(0);
+    setFaceCents(10000);
+
+    await loadSalesFromSupabase();
     Alert.alert("Ok", "Venda registrada!");
   };
 
@@ -1010,6 +1164,7 @@ export default function App() {
 
     const header = [
       "ID",
+      role === "admin" ? "OwnerId" : null,
       "Data",
       "Cliente",
       "Provedor",
@@ -1025,7 +1180,7 @@ export default function App() {
       "Valor Pago (R$)",
       "Método",
       "Observações",
-    ];
+    ].filter(Boolean);
 
     const rows = sales.map((s) => {
       const d = new Date(s.dateISO);
@@ -1038,10 +1193,11 @@ export default function App() {
         d.getMinutes()
       )}`;
 
-      return [
+      const base = [
         s.id,
+        role === "admin" ? (s.ownerId || "") : null,
         dataTxt,
-        getClientNameFromSale(s),
+        s.clientName || "",
         providerName(s.providerId),
         va.toFixed(2).replace(".", ","),
         vr.toFixed(2).replace(".", ","),
@@ -1053,9 +1209,11 @@ export default function App() {
         s.paid ? "Sim" : "Não",
         s.paidAtISO ? new Date(s.paidAtISO).toLocaleDateString("pt-BR") : "",
         s.paidAmountCents != null ? ((s.paidAmountCents || 0) / 100).toFixed(2).replace(".", ",") : "",
-        s.paidMethod ? s.paidMethod.toUpperCase() : "",
+        s.paidMethod ? String(s.paidMethod).toUpperCase() : "",
         s.paidNotes || "",
-      ].join(";");
+      ].filter((x) => x !== null);
+
+      return base.join(";");
     });
 
     const csv = [header.join(";"), ...rows].join("\n");
@@ -1178,7 +1336,7 @@ export default function App() {
     const fee = face * s.salePct;
     const payoff = face - fee;
     const profit = face * (s.salePct - s.retentionPct);
-    const cliente = getClientNameFromSale(s) || "—";
+    const cliente = s.clientName || "—";
     const mes = MONTHS[d.getMonth()];
     const data = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
 
@@ -1194,7 +1352,7 @@ Taxa provedor (retenção): ${(s.retentionPct * 100).toFixed(2)}%
 --------------------------------
 Pagar ao cliente: ${currencyBR(payoff)}
 Lucro: ${currencyBR(profit)}
-Provedor: ${providerName(s.providerId)}`;
+Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nOwnerId: ${s.ownerId || ""}` : ""}`;
 
     if (Platform.OS === "web") {
       const blob = new Blob([txt], { type: "text/plain;charset=utf-8;" });
@@ -1220,26 +1378,32 @@ Provedor: ${providerName(s.providerId)}`;
     }
   };
 
-  /** ===== Editar venda ===== */
-  const openEdit = (s) => setEditSale(s);
+  /** ===== Editar venda (Supabase) ===== */
+  const openEdit = (s) => setEditSale({ ...s });
   const saveEdit = async () => {
     if (!editSale) return;
 
     const newFace = (editSale.vaCents || 0) + (editSale.vrCents || 0);
     const faceCentsFinal = newFace > 0 ? newFace : editSale.faceCents || 0;
-    const upd = { ...editSale, faceCents: faceCentsFinal };
 
-    const idx = sales.findIndex((x) => x.id === editSale.id);
-    if (idx < 0) return setEditSale(null);
+    const upd = {
+      provider_id: editSale.providerId,
+      face_cents: faceCentsFinal,
+      va_cents: editSale.vaCents || 0,
+      vr_cents: editSale.vrCents || 0,
+      sale_pct: editSale.salePct,
+      // retention_pct fica igual ao provedor? vamos recalcular pelo provider atual
+      retention_pct: PROVIDERS.find((p) => p.id === editSale.providerId)?.retentionPct || editSale.retentionPct,
+    };
 
-    const newArr = [...sales];
-    newArr[idx] = upd;
+    const { error } = await supabase.from("sales").update(upd).eq("id", editSale.id);
+    if (error) return Alert.alert("Erro", error.message);
 
-    await persistSalesAndRecalc(newArr);
     setEditSale(null);
+    await loadSalesFromSupabase();
   };
 
-  /** ===== Marcar pago ===== */
+  /** ===== Marcar pago (Supabase) ===== */
   const openMarkPaidModal = (s) => {
     setMarkPaidSale(s);
 
@@ -1251,41 +1415,49 @@ Provedor: ${providerName(s.providerId)}`;
     setPaidMethod("pix");
     setPaidNotes("");
   };
+
   const confirmPaid = async () => {
     if (!markPaidSale) return;
-    const s = markPaidSale;
-
-    const idx = sales.findIndex((x) => x.id === s.id);
-    if (idx < 0) return setMarkPaidSale(null);
 
     const paidAt = new Date().toISOString();
-    const upd = { ...s, paid: true, paidAtISO: paidAt, paidAmountCents, paidMethod, paidNotes };
+    const upd = {
+      paid: true,
+      paid_at: paidAt,
+      paid_amount_cents: paidAmountCents,
+      paid_method: paidMethod,
+      paid_notes: paidNotes,
+    };
 
-    const newSales = [...sales];
-    newSales[idx] = upd;
+    const { error } = await supabase.from("sales").update(upd).eq("id", markPaidSale.id);
+    if (error) return Alert.alert("Erro", error.message);
 
-    await persistSalesAndRecalc(newSales);
     setMarkPaidSale(null);
+    await loadSalesFromSupabase();
   };
+
   const undoPaid = async (id) => {
-    const idx = sales.findIndex((x) => x.id === id);
-    if (idx < 0) return;
+    const upd = {
+      paid: false,
+      paid_at: null,
+      paid_amount_cents: null,
+      paid_method: null,
+      paid_notes: null,
+    };
+    const { error } = await supabase.from("sales").update(upd).eq("id", id);
+    if (error) return Alert.alert("Erro", error.message);
 
-    const s = sales[idx];
-    const upd = { ...s, paid: false, paidAtISO: null, paidAmountCents: null, paidMethod: null, paidNotes: null };
-
-    const arr = [...sales];
-    arr[idx] = upd;
-
-    await persistSalesAndRecalc(arr);
+    await loadSalesFromSupabase();
   };
 
-  /** ===== Excluir venda ===== */
+  /** ===== Excluir venda (Supabase) ===== */
   const handleDeleteSale = async (id) => {
-    await persistSalesAndRecalc(sales.filter((x) => x.id !== id));
+    const { error } = await supabase.from("sales").delete().eq("id", id);
+    if (error) return Alert.alert("Erro", error.message);
+
+    await loadSalesFromSupabase();
   };
 
-  /** ===== Excluir cliente ===== */
+  /** ===== Excluir cliente (local) ===== */
   const openConfirmDeleteClient = (client) => setConfirmDeleteClient(client);
   const cancelDeleteClient = () => setConfirmDeleteClient(null);
   const doDeleteClient = async () => {
@@ -1294,15 +1466,20 @@ Provedor: ${providerName(s.providerId)}`;
 
     const clientIdToDelete = client.id;
     const newClients = clients.filter((c) => c.id !== clientIdToDelete);
-    const newSales = sales.map((s) => (s.clientId === clientIdToDelete ? { ...s, clientId: null } : s));
+
+    // Mantém vendas no Supabase, só remove vínculo local do clientId (no estado local)
+    const newSalesLocal = sales.map((s) => (s.clientId === clientIdToDelete ? { ...s, clientId: null } : s));
+    setSales(newSalesLocal);
 
     if (clientId === clientIdToDelete) setClientId("none");
 
-    await persistSalesAndRecalc(newSales, newClients);
+    const recalced = recalcClientAggregates(newClients, newSalesLocal);
+    await persistClients(recalced);
+
     setConfirmDeleteClient(null);
   };
 
-  /** ===== Editar cliente ===== */
+  /** ===== Editar cliente (local) ===== */
   const openEditClient = (c) => {
     setEditClient(c);
     setEditCliName(c.name || "");
@@ -1395,6 +1572,7 @@ Provedor: ${providerName(s.providerId)}`;
             </Text>
 
             <View style={{ flexDirection: "row", gap: 12, marginTop: 12 }}>
+              <SecondaryButton title="Atualizar" onPress={loadSalesFromSupabase} />
               <SecondaryButton title={`Exportar CSV (${String(year)}-${pad2(month)})`} onPress={handleExportCSV} />
             </View>
 
@@ -1415,8 +1593,6 @@ Provedor: ${providerName(s.providerId)}`;
           const profit = face * (s.salePct - s.retentionPct);
           const time = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-          const clientDisp = s.clientName || getClientNameFromSale(s) || "";
-
           return (
             <View
               style={{
@@ -1430,9 +1606,13 @@ Provedor: ${providerName(s.providerId)}`;
               }}
             >
               <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>
-                {(clientDisp ? clientDisp + " • " : "") + providerName(s.providerId)} — {d.toLocaleDateString("pt-BR")}{" "}
-                {time}
+                {(s.clientName ? s.clientName + " • " : "") + providerName(s.providerId)} —{" "}
+                {d.toLocaleDateString("pt-BR")} {time}
               </Text>
+
+              {role === "admin" && (
+                <Text style={{ color: "#6f8299", fontSize: 12, marginTop: 2 }}>OwnerId: {s.ownerId || "—"}</Text>
+              )}
 
               {va > 0 || vr > 0 ? (
                 <Text style={{ color: "#9fb3c8" }}>
@@ -1450,9 +1630,9 @@ Provedor: ${providerName(s.providerId)}`;
 
               {s.paid && (
                 <Text style={{ color: "#9fb3c8", marginTop: 2 }}>
-                  Pago {s.paidAmountCents != null ? `(${currencyBR((s.paidAmountCents || 0) / 100)}) ` : ""}
-                  em {new Date(s.paidAtISO).toLocaleDateString("pt-BR")}
-                  {s.paidMethod ? ` • ${s.paidMethod.toUpperCase()}` : ""}
+                  Pago {s.paidAmountCents != null ? `(${currencyBR((s.paidAmountCents || 0) / 100)}) ` : ""}em{" "}
+                  {new Date(s.paidAtISO).toLocaleDateString("pt-BR")}
+                  {s.paidMethod ? ` • ${String(s.paidMethod).toUpperCase()}` : ""}
                   {s.paidNotes ? ` — ${s.paidNotes}` : ""}
                 </Text>
               )}
@@ -1521,7 +1701,7 @@ Provedor: ${providerName(s.providerId)}`;
     );
   }
 
-  /** ===== Se Supabase não está configurado ===== */
+  /** ===== Se ainda não checou auth ===== */
   if (!authChecked) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220", justifyContent: "center", alignItems: "center" }}>
@@ -1530,24 +1710,9 @@ Provedor: ${providerName(s.providerId)}`;
     );
   }
 
-  if (!supabase) {
-    return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#0B1220", justifyContent: "center", padding: 18 }}>
-        <View style={{ backgroundColor: "#0f172a", borderWidth: 1, borderColor: "#1f2a44", borderRadius: 18, padding: 16 }}>
-          <Text style={{ color: "#fff", fontSize: 18, fontWeight: "800" }}>Configuração incompleta</Text>
-          <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
-            Falta configurar no Netlify/Expo:
-            {"\n"}- EXPO_PUBLIC_SUPABASE_URL
-            {"\n"}- EXPO_PUBLIC_SUPABASE_ANON_KEY
-          </Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  /** ===== Se não logado: Login ===== */
+  /** ===== Se não logado: Auth ===== */
   if (!user) {
-    return <LoginScreen />;
+    return <AuthScreen onLogged={() => {}} />;
   }
 
   /** ===== UI principal (logado) ===== */
@@ -1569,15 +1734,26 @@ Provedor: ${providerName(s.providerId)}`;
         >
           <View>
             <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>VR Vendas</Text>
-            <Text style={{ color: "#6f8299", fontSize: 12 }}>Logado como: {user?.email || "—"}</Text>
+            <Text style={{ color: "#6f8299", fontSize: 12 }}>
+              {user.email || "—"} • {role === "admin" ? "ADMIN" : "USER"}
+            </Text>
           </View>
 
-          <TouchableOpacity
-            onPress={handleLogout}
-            style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#dc2626", borderRadius: 10 }}
-          >
-            <Text style={{ color: "#fff", fontWeight: "800" }}>Sair</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <TouchableOpacity
+              onPress={loadSalesFromSupabase}
+              style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#0f172a", borderRadius: 10, borderWidth: 1, borderColor: "#1f2a44" }}
+            >
+              <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>Atualizar</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleLogout}
+              style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: "#dc2626", borderRadius: 10 }}
+            >
+              <Text style={{ color: "#fff", fontWeight: "800" }}>Sair</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Tabs */}
@@ -1666,6 +1842,76 @@ Provedor: ${providerName(s.providerId)}`;
             <View style={{ flexDirection: "row", gap: 12, marginTop: 12 }}>
               <PrimaryButton title="Adicionar venda" onPress={handleAddSale} />
             </View>
+
+            {/* HISTÓRICO RECENTE - voltou aqui */}
+            <View style={{ marginTop: 18 }}>
+              <Text style={{ color: "#fff", fontSize: 16, fontWeight: "800", marginBottom: 8 }}>
+                Histórico recente
+              </Text>
+
+              {sales.length === 0 ? (
+                <Text style={{ color: "#9fb3c8" }}>Ainda não há vendas cadastradas.</Text>
+              ) : (
+                sales.slice(0, 12).map((s) => {
+                  const d = new Date(s.dateISO);
+                  const face = (s.faceCents || 0) / 100;
+                  const fee = face * (s.salePct || 0);
+                  const payout = face - fee;
+
+                  return (
+                    <View
+                      key={s.id}
+                      style={{
+                        backgroundColor: "#121a2a",
+                        borderWidth: 1,
+                        borderColor: "#1f2a44",
+                        borderRadius: 12,
+                        padding: 10,
+                        marginBottom: 8,
+                      }}
+                    >
+                      <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>
+                        {d.toLocaleDateString("pt-BR")}{" "}
+                        {d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                      </Text>
+
+                      {role === "admin" && (
+                        <Text style={{ color: "#6f8299", fontSize: 12 }}>OwnerId: {s.ownerId || "—"}</Text>
+                      )}
+
+                      <Text style={{ color: "#9fb3c8" }}>
+                        {s.clientName ? `${s.clientName} • ` : ""}
+                        {providerName(s.providerId)}
+                      </Text>
+                      <Text style={{ color: "#9fb3c8" }}>
+                        Face: {currencyBR(face)} • Pagar: {currencyBR(payout)}
+                      </Text>
+
+                      {s.paid ? (
+                        <Text style={{ color: "#7ee787", fontWeight: "800", marginTop: 2 }}>Pago ✅</Text>
+                      ) : (
+                        <Text style={{ color: "#fbbf24", fontWeight: "800", marginTop: 2 }}>Pendente ⏳</Text>
+                      )}
+                    </View>
+                  );
+                })
+              )}
+
+              <TouchableOpacity
+                onPress={() => setTab("vendas")}
+                style={{
+                  marginTop: 10,
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  alignItems: "center",
+                  backgroundColor: "#0f172a",
+                  borderWidth: 1,
+                  borderColor: "#1f2a44",
+                }}
+              >
+                <Text style={{ color: "#dbe7ff", fontWeight: "800" }}>Ver todas em “Vendas & Exportar”</Text>
+              </TouchableOpacity>
+            </View>
           </ScrollView>
         ) : tab === "resumo" ? (
           <ScrollView contentContainerStyle={{ padding: 16 }}>
@@ -1711,7 +1957,11 @@ Provedor: ${providerName(s.providerId)}`;
           <VendasTab />
         ) : (
           <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="always">
-            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "700", marginBottom: 8 }}>Clientes</Text>
+            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "700", marginBottom: 8 }}>Clientes (local)</Text>
+
+            <Text style={{ color: "#6f8299", fontSize: 12, marginBottom: 10 }}>
+              Clientes ficam salvos só neste dispositivo/usuário. As vendas ficam no Supabase e sincronizam.
+            </Text>
 
             <LabeledInput
               label="Nome completo"
@@ -1935,8 +2185,8 @@ Provedor: ${providerName(s.providerId)}`;
               <Text style={{ color: "#dbe7ff", fontWeight: "800", fontSize: 16 }}>Excluir cliente</Text>
               <Text style={{ color: "#9fb3c8", marginTop: 8 }}>
                 Tem certeza que deseja excluir{" "}
-                <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>{confirmDeleteClient?.name}</Text>? As vendas existentes
-                serão mantidas apenas sem vínculo com o cliente.
+                <Text style={{ color: "#dbe7ff", fontWeight: "700" }}>{confirmDeleteClient?.name}</Text>? As vendas no
+                Supabase não serão apagadas (apenas o vínculo local do cliente).
               </Text>
 
               <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
