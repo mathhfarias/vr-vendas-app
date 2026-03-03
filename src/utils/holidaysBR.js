@@ -26,7 +26,6 @@ import { createClient } from "@supabase/supabase-js";
  *  ========================= */
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-
 const supabase = createClient(SUPABASE_URL || "", SUPABASE_ANON_KEY || "");
 
 // Tabelas
@@ -35,7 +34,7 @@ const CLIENTS_TABLE = "clients";
 const PROFILE_TABLE = "profile";
 
 /** =========================
- *  Tema/UI
+ *  UI THEME
  *  ========================= */
 const UI = {
   bg: "#0B1220",
@@ -55,8 +54,10 @@ const UI = {
   greenText: "#7ee787",
 };
 
+const MONTHS = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+
 /** =========================
- *  Provedores (TODOS 0.036005)
+ *  PROVIDERS (all 0.036005)
  *  ========================= */
 const PROVIDERS = [
   { id: "alelo", name: "Alelo", retentionPct: 0.036005 },
@@ -69,23 +70,20 @@ const PROVIDERS = [
   { id: "swile", name: "Swile", retentionPct: 0.036005 },
 ];
 
-const MONTHS = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+const providerName = (id) => PROVIDERS.find((p) => p.id === id)?.name ?? id;
+const providerRetention = (id) => PROVIDERS.find((p) => p.id === id)?.retentionPct ?? 0.036005;
 
 const STORAGE_CLIENTS_CACHE_PREFIX = "@vr_clients_cache_v1_user_";
 const STORAGE_SALES_CACHE_PREFIX = "@vr_sales_cache_v1_user_";
 
 /** =========================
- *  Utils
+ *  UTILS
  *  ========================= */
+const pad2 = (n) => String(n).padStart(2, "0");
+const normalizeEmail = (s) => String(s || "").trim().toLowerCase();
+const daysInMonth = (y, m1to12) => new Date(y, m1to12, 0).getDate();
 const currencyBR = (v) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(isNaN(v) ? 0 : v);
-
-const providerName = (id) => PROVIDERS.find((p) => p.id === id)?.name ?? id;
-const providerRetention = (id) => PROVIDERS.find((p) => p.id === id)?.retentionPct ?? 0.036005;
-
-const pad2 = (n) => String(n).padStart(2, "0");
-const daysInMonth = (y, m1to12) => new Date(y, m1to12, 0).getDate();
-const normalizeEmail = (s) => String(s || "").trim().toLowerCase();
 
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0);
 const dateKey = (d) => {
@@ -110,13 +108,8 @@ const daysLeft = (targetDate) => {
 };
 
 /** =========================
- *  Feriados SP (Estado + Município SP) + Nacionais + Móveis
- *  Regras:
- *  - D+15 corridos
- *  - se cair em sábado/domingo/feriado -> próximo dia útil
- * ========================= */
-
-/** Páscoa (Meeus/Jones/Butcher - Gregoriano) */
+ *  HOLIDAYS SP (capital + state + national + movables)
+ *  ========================= */
 function easterSunday(year) {
   const a = year % 19;
   const b = Math.floor(year / 100);
@@ -130,49 +123,40 @@ function easterSunday(year) {
   const k = c % 4;
   const l = (32 + 2 * e + 2 * i - h - k) % 7;
   const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31); // 3=Mar, 4=Apr
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
   const day = ((h + l - 7 * m + 114) % 31) + 1;
   return new Date(year, month - 1, day, 0, 0, 0);
 }
-
 function buildHolidaySetSP(year) {
   const set = new Set();
 
-  // Nacionais fixos (inclui 20/11 como nacional)
+  // National fixed (incl. 20/11)
   [
-    `${year}-01-01`, // Confraternização
-    `${year}-04-21`, // Tiradentes
-    `${year}-05-01`, // Trabalho
-    `${year}-09-07`, // Independência
-    `${year}-10-12`, // Aparecida
-    `${year}-11-02`, // Finados
-    `${year}-11-15`, // República
-    `${year}-11-20`, // Consciência Negra (nacional)
-    `${year}-12-25`, // Natal
+    `${year}-01-01`,
+    `${year}-04-21`,
+    `${year}-05-01`,
+    `${year}-09-07`,
+    `${year}-10-12`,
+    `${year}-11-02`,
+    `${year}-11-15`,
+    `${year}-11-20`,
+    `${year}-12-25`,
   ].forEach((k) => set.add(k));
 
-  // SP (capital) municipal: 25/01
+  // SP city: 25/01
   set.add(`${year}-01-25`);
-
-  // SP (estado): 09/07
+  // SP state: 09/07
   set.add(`${year}-07-09`);
 
-  // Móveis (muito usados como “não útil” em operações):
-  // Carnaval seg/ter, Paixão de Cristo, Corpus Christi
+  // Movables used as non-business in SP ops
   const easter = easterSunday(year);
-  const carnivalMon = addDaysLocal(easter, -48);
-  const carnivalTue = addDaysLocal(easter, -47);
-  const goodFriday = addDaysLocal(easter, -2);
-  const corpusChristi = addDaysLocal(easter, 60);
-
-  set.add(dateKey(carnivalMon));
-  set.add(dateKey(carnivalTue));
-  set.add(dateKey(goodFriday));
-  set.add(dateKey(corpusChristi)); // em SP capital também é feriado municipal
+  set.add(dateKey(addDaysLocal(easter, -48))); // carnival mon
+  set.add(dateKey(addDaysLocal(easter, -47))); // carnival tue
+  set.add(dateKey(addDaysLocal(easter, -2))); // good friday
+  set.add(dateKey(addDaysLocal(easter, 60))); // corpus christi
 
   return set;
 }
-
 function nextBusinessDay(date, holidaySet) {
   let d = startOfDay(new Date(date));
   while (isWeekend(d) || holidaySet.has(dateKey(d))) {
@@ -180,14 +164,13 @@ function nextBusinessDay(date, holidaySet) {
   }
   return d;
 }
-
 function dueDateDPlus15Business(dateISO, holidaySet) {
   const raw = addDaysLocal(new Date(dateISO), 15);
   return nextBusinessDay(raw, holidaySet);
 }
 
 /** =========================
- *  UUID
+ *  ID
  *  ========================= */
 const genId = () => {
   try {
@@ -196,7 +179,9 @@ const genId = () => {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 };
 
-/** ---- Máscara de dinheiro ---- */
+/** =========================
+ *  MONEY MASK
+ *  ========================= */
 function moneyToCents(str) {
   if (typeof str !== "string") return 0;
   const onlyDigits = str.replace(/\D/g, "");
@@ -238,12 +223,7 @@ function MoneyInput({ label, valueCents, onChangeCents, placeholder = "R$ 0,00" 
           placeholder={placeholder}
           placeholderTextColor="#5f6f86"
           keyboardType={Platform.OS === "web" ? "default" : "numeric"}
-          blurOnSubmit={false}
-          onSubmitEditing={() => {}}
-          autoCorrect={false}
-          autoCapitalize="none"
           onKeyPress={(e) => e.stopPropagation?.()}
-          enterKeyHint="next"
           style={{ color: "#fff", flex: 1, paddingVertical: 10, textAlign: "left" }}
         />
       </View>
@@ -251,7 +231,9 @@ function MoneyInput({ label, valueCents, onChangeCents, placeholder = "R$ 0,00" 
   );
 }
 
-/** ---- Máscara CPF ---- */
+/** =========================
+ *  CPF / PHONE / PIX masks
+ *  ========================= */
 const maskCPF = (digits) => {
   const only = String(digits || "").replace(/\D/g, "").slice(0, 11);
   const a = only.slice(0, 3);
@@ -285,21 +267,14 @@ function CpfInput({ label, value, onChange }) {
           onChangeText={(t) => onChange(maskCPF(t))}
           placeholder="000.000.000-00"
           placeholderTextColor="#5f6f86"
-          blurOnSubmit={false}
-          onSubmitEditing={() => {}}
-          autoCorrect={false}
-          autoCapitalize="none"
           keyboardType={Platform.OS === "web" ? "default" : "numeric"}
           onKeyPress={(e) => e.stopPropagation?.()}
-          enterKeyHint="next"
           style={{ color: "#fff", flex: 1, paddingVertical: 10, textAlign: "left" }}
         />
       </View>
     </View>
   );
 }
-
-/** ---- Máscara de Telefone (+55 (DD) 99999-9999) ---- */
 const maskPhoneBR = (input) => {
   let only = String(input || "").replace(/\D/g, "");
   if (only.startsWith("55")) only = only.slice(2);
@@ -340,21 +315,14 @@ function PhoneInput({ label, value, onChange }) {
           onChangeText={(t) => onChange(maskPhoneBR(t))}
           placeholder="+55 (11) 91234-5678"
           placeholderTextColor="#5f6f86"
-          blurOnSubmit={false}
-          onSubmitEditing={() => {}}
-          autoCorrect={false}
-          autoCapitalize="none"
           keyboardType={Platform.OS === "web" ? "default" : "phone-pad"}
           onKeyPress={(e) => e.stopPropagation?.()}
-          enterKeyHint="next"
           style={{ color: "#fff", flex: 1, paddingVertical: 10, textAlign: "left" }}
         />
       </View>
     </View>
   );
 }
-
-/** ---- PIX: máscara por tipo ---- */
 const maskCNPJ = (digits) => {
   const only = String(digits || "").replace(/\D/g, "").slice(0, 14);
   const a = only.slice(0, 2);
@@ -441,13 +409,8 @@ function PixKeyInput({ label, pixType, value, onChange }) {
           onChangeText={(t) => onChange(maskPixKeyByType(pixType, t))}
           placeholder={pixPlaceholder(pixType)}
           placeholderTextColor="#5f6f86"
-          blurOnSubmit={false}
-          onSubmitEditing={() => {}}
-          autoCorrect={false}
-          autoCapitalize="none"
           keyboardType={pixKeyboard(pixType)}
           onKeyPress={(e) => e.stopPropagation?.()}
-          enterKeyHint="next"
           style={{ color: "#fff", flex: 1, paddingVertical: 10, textAlign: "left" }}
         />
       </View>
@@ -455,38 +418,24 @@ function PixKeyInput({ label, pixType, value, onChange }) {
   );
 }
 
-/** ---- Porcentagem ---- */
+/** =========================
+ *  % util
+ *  ========================= */
 const pctStrToFloat = (s) => {
   const n = parseFloat(String(s).replace(",", ".").trim());
   return isNaN(n) ? 0 : n / 100;
 };
 
-/** ---- UI helpers ---- */
-function Card({ title, value }) {
-  return (
-    <View
-      style={{
-        flex: 1,
-        minWidth: 150,
-        backgroundColor: UI.panel,
-        padding: 12,
-        borderRadius: 12,
-        borderColor: UI.border,
-        borderWidth: 1,
-      }}
-    >
-      <Text style={{ color: UI.textMuted, fontSize: 12, textAlign: "left" }}>{title}</Text>
-      <Text style={{ color: "#fff", fontSize: 18, fontWeight: "800", marginTop: 4, textAlign: "left" }}>{value}</Text>
-    </View>
-  );
-}
+/** =========================
+ *  BASE BUTTONS (full-width)
+ *  ========================= */
 function PrimaryButton({ title, onPress }) {
   return (
     <TouchableOpacity
       onPress={onPress}
       style={{ flex: 1, backgroundColor: UI.primary, padding: 12, borderRadius: 10, alignItems: "center" }}
     >
-      <Text style={{ color: "#fff", fontWeight: "700", textAlign: "center" }}>{title}</Text>
+      <Text style={{ color: "#fff", fontWeight: "800", textAlign: "center" }}>{title}</Text>
     </TouchableOpacity>
   );
 }
@@ -504,7 +453,7 @@ function SecondaryButton({ title, onPress }) {
         borderColor: UI.border,
       }}
     >
-      <Text style={{ color: UI.text, fontWeight: "700", textAlign: "center" }}>{title}</Text>
+      <Text style={{ color: UI.text, fontWeight: "800", textAlign: "center" }}>{title}</Text>
     </TouchableOpacity>
   );
 }
@@ -514,10 +463,62 @@ function DangerButton({ title, onPress }) {
       onPress={onPress}
       style={{ flex: 1, backgroundColor: UI.danger, padding: 12, borderRadius: 10, alignItems: "center" }}
     >
-      <Text style={{ color: "#fff", fontWeight: "700", textAlign: "center" }}>{title}</Text>
+      <Text style={{ color: "#fff", fontWeight: "900", textAlign: "center" }}>{title}</Text>
     </TouchableOpacity>
   );
 }
+
+/** =========================
+ *  MODAL HELPERS (compact)
+ *  ========================= */
+function ModalCard({ children, style }) {
+  return (
+    <View
+      style={[
+        {
+          width: "92%",
+          maxWidth: 520,
+          alignSelf: "center",
+          backgroundColor: UI.panelAlt,
+          borderWidth: 1,
+          borderColor: UI.borderSoft,
+          borderRadius: 16,
+          padding: 14,
+        },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+function CompactBtn({ title, onPress, variant = "secondary" }) {
+  const bg = variant === "danger" ? UI.danger : variant === "primary" ? UI.primary : UI.bg2;
+  const border = variant === "secondary" ? UI.border : "transparent";
+  const txt = variant === "secondary" ? UI.text : "#fff";
+
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      style={{
+        paddingVertical: 10,
+        paddingHorizontal: 14,
+        backgroundColor: bg,
+        borderRadius: 10,
+        borderWidth: variant === "secondary" ? 1 : 0,
+        borderColor: border,
+        minWidth: 110,
+        alignItems: "center",
+      }}
+    >
+      <Text style={{ color: txt, fontWeight: "900", textAlign: "center" }}>{title}</Text>
+    </TouchableOpacity>
+  );
+}
+
+/** =========================
+ *  INPUT
+ *  ========================= */
 const kb = (kind) => {
   if (Platform.OS === "web") return "default";
   if (kind === "phone") return "phone-pad";
@@ -531,7 +532,6 @@ function LabeledInput({
   onChangeText,
   keyboardType,
   placeholder,
-  right,
   rightNode,
   autoCapitalize = "none",
   secure,
@@ -555,23 +555,20 @@ function LabeledInput({
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor="#5f6f86"
-          blurOnSubmit={false}
-          onSubmitEditing={() => {}}
-          autoCorrect={false}
-          autoCapitalize={autoCapitalize}
           keyboardType={Platform.OS === "web" ? "default" : keyboardType ?? "default"}
           secureTextEntry={!!secure}
           onKeyPress={(e) => e.stopPropagation?.()}
-          enterKeyHint="next"
           style={{ color: "#fff", flex: 1, paddingVertical: 10, textAlign: "left" }}
         />
-        {rightNode ? rightNode : right ? <Text style={{ color: UI.textMuted }}>{right}</Text> : null}
+        {rightNode ? <View style={{ paddingLeft: 8 }}>{rightNode}</View> : null}
       </View>
     </View>
   );
 }
 
-/** ---- Toast ---- */
+/** =========================
+ *  TOAST
+ *  ========================= */
 function Toast({ visible, message, type = "info" }) {
   if (!visible || !message) return null;
 
@@ -601,13 +598,13 @@ function Toast({ visible, message, type = "info" }) {
         paddingHorizontal: 12,
       }}
     >
-      <Text style={{ color: "#fff", fontWeight: "800", textAlign: "left" }}>{message}</Text>
+      <Text style={{ color: "#fff", fontWeight: "900", textAlign: "left" }}>{message}</Text>
     </View>
   );
 }
 
 /** =========================
- *  Select (Modal)
+ *  SELECT (Modal)
  *  ========================= */
 function Select({ label, value, onChange, options, placeholder = "Selecione...", style, disabled }) {
   const [open, setOpen] = useState(false);
@@ -630,7 +627,7 @@ function Select({ label, value, onChange, options, placeholder = "Selecione...",
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable
           onPress={() => setOpen(false)}
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)", padding: 20, justifyContent: "center" }}
         >
           <View
             style={{
@@ -642,7 +639,7 @@ function Select({ label, value, onChange, options, placeholder = "Selecione...",
               paddingVertical: 8,
             }}
           >
-            <Text style={{ color: UI.textMuted, fontWeight: "700", paddingHorizontal: 14, paddingVertical: 8, textAlign: "left" }}>
+            <Text style={{ color: UI.textMuted, fontWeight: "800", paddingHorizontal: 14, paddingVertical: 8, textAlign: "left" }}>
               {label}
             </Text>
             <ScrollView>
@@ -659,7 +656,7 @@ function Select({ label, value, onChange, options, placeholder = "Selecione...",
                     backgroundColor: pressed ? UI.panel : "transparent",
                   })}
                 >
-                  <Text style={{ color: UI.text, fontWeight: opt.value === value ? "700" : "400", textAlign: "left" }}>
+                  <Text style={{ color: UI.text, fontWeight: opt.value === value ? "800" : "400", textAlign: "left" }}>
                     {opt.label}
                   </Text>
                 </Pressable>
@@ -674,12 +671,11 @@ function Select({ label, value, onChange, options, placeholder = "Selecione...",
 }
 
 /** =========================
- *  Gráfico de barras (lucro por mês)
+ *  BARS CHART
  *  ========================= */
 function BarsChart({ data, title }) {
   const max = Math.max(1, ...data);
   const [boxW, setBoxW] = useState(0);
-  const [hover, setHover] = useState({ i: -1, x: 0, y: 0 });
 
   const chartHeight = 200;
   const padH = 16,
@@ -689,21 +685,13 @@ function BarsChart({ data, title }) {
   const cellW = innerW > 0 ? innerW / data.length : 0;
   const barW = Math.max(16, Math.min(40, cellW * 0.55));
 
-  const showHover = (i, barH) => {
-    const x = padH + i * cellW + cellW / 2;
-    const y = padV + (chartHeight - barH);
-    setHover({ i, x, y });
-  };
-  const hideHover = () => setHover({ i: -1, x: 0, y: 0 });
-
   return (
     <View style={{ marginTop: 16 }}>
-      <Text style={{ color: UI.text, fontWeight: "700", marginBottom: 8, textAlign: "left" }}>{title}</Text>
+      <Text style={{ color: UI.text, fontWeight: "800", marginBottom: 8, textAlign: "left" }}>{title}</Text>
 
       <View
         onLayout={(e) => setBoxW(e.nativeEvent.layout.width)}
         style={{
-          position: "relative",
           width: "100%",
           borderWidth: 1,
           borderColor: UI.border,
@@ -712,7 +700,6 @@ function BarsChart({ data, title }) {
           paddingHorizontal: padH,
           paddingTop: padV,
           paddingBottom: padV,
-          overflow: "visible",
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "flex-end", height: chartHeight }}>
@@ -720,11 +707,7 @@ function BarsChart({ data, title }) {
             const barH = Math.round((v / max) * (chartHeight - 18));
             return (
               <View key={i} style={{ width: cellW, alignItems: "center" }}>
-                <Pressable
-                  onHoverIn={() => showHover(i, barH)}
-                  onHoverOut={hideHover}
-                  onPressIn={() => showHover(i, barH)}
-                  onPressOut={hideHover}
+                <View
                   style={{
                     width: barW,
                     height: barH,
@@ -745,33 +728,13 @@ function BarsChart({ data, title }) {
             </View>
           ))}
         </View>
-
-        {hover.i >= 0 && (
-          <View
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              left: Math.max(8, Math.min(boxW - 140, hover.x - 70)),
-              top: Math.max(8, hover.y - 44),
-              backgroundColor: UI.panelAlt,
-              borderColor: UI.border,
-              borderWidth: 1,
-              borderRadius: 8,
-              paddingVertical: 6,
-              paddingHorizontal: 10,
-            }}
-          >
-            <Text style={{ color: UI.text, fontWeight: "700", fontSize: 12, textAlign: "left" }}>{MONTHS[hover.i]}</Text>
-            <Text style={{ color: UI.greenText, fontWeight: "700", textAlign: "left" }}>{currencyBR(data[hover.i])}</Text>
-          </View>
-        )}
       </View>
     </View>
   );
 }
 
 /** =========================
- *  Status pill
+ *  STATUS PILL
  *  ========================= */
 function StatusPill({ paid, paidAtISO }) {
   const label = paid ? `Pago em ${new Date(paidAtISO).toLocaleDateString("pt-BR")}` : "Pendente";
@@ -786,13 +749,13 @@ function StatusPill({ paid, paidAtISO }) {
         borderColor: paid ? "#10b981" : "#f59e0b",
       }}
     >
-      <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12, textAlign: "left" }}>{label}</Text>
+      <Text style={{ color: "#fff", fontWeight: "800", fontSize: 12, textAlign: "left" }}>{label}</Text>
     </View>
   );
 }
 
 /** =========================
- *  Recalc de agregados do cliente
+ *  CLIENT AGGREGATES
  *  ========================= */
 function recalcClientAggregates(clientsArr, salesArr) {
   const byId = new Map();
@@ -834,6 +797,7 @@ function AuthScreen({ onLogged }) {
   const [pass, setPass] = useState("");
   const [pass2, setPass2] = useState("");
   const [loading, setLoading] = useState(false);
+
   const [showPass, setShowPass] = useState(false);
   const [showPass2, setShowPass2] = useState(false);
 
@@ -870,9 +834,7 @@ function AuthScreen({ onLogged }) {
 
     try {
       const uid = data?.user?.id;
-      if (uid) {
-        await supabase.from(PROFILE_TABLE).insert([{ id: uid, role: "user" }]);
-      }
+      if (uid) await supabase.from(PROFILE_TABLE).insert([{ id: uid, role: "user" }]);
     } catch {}
 
     Alert.alert("Ok", "Conta criada! Se o Supabase exigir confirmação por e-mail, confirme e depois faça login.");
@@ -885,7 +847,6 @@ function AuthScreen({ onLogged }) {
 
   const doResetPassword = async () => {
     const e = normalizeEmail(email);
-
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
       return Alert.alert("Configuração faltando", "Defina EXPO_PUBLIC_SUPABASE_URL e EXPO_PUBLIC_SUPABASE_ANON_KEY.");
     }
@@ -896,7 +857,6 @@ function AuthScreen({ onLogged }) {
     setLoading(false);
 
     if (error) return Alert.alert("Erro", error.message);
-
     Alert.alert("Enviado", "Se o e-mail existir, você receberá as instruções de recuperação.");
   };
 
@@ -904,16 +864,8 @@ function AuthScreen({ onLogged }) {
     <SafeAreaView style={{ flex: 1, backgroundColor: UI.bg }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 18 }}>
-          <View
-            style={{
-              backgroundColor: UI.bg2,
-              borderWidth: 1,
-              borderColor: UI.border,
-              borderRadius: 18,
-              padding: 16,
-            }}
-          >
-            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "800", textAlign: "left" }}>VR Vendas</Text>
+          <View style={{ backgroundColor: UI.bg2, borderWidth: 1, borderColor: UI.border, borderRadius: 18, padding: 16 }}>
+            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "900", textAlign: "left" }}>VR Vendas</Text>
             <Text style={{ color: UI.textMuted, marginTop: 4, textAlign: "left" }}>
               {mode === "login" ? "Entre com e-mail e senha" : "Crie sua conta"}
             </Text>
@@ -923,8 +875,7 @@ function AuthScreen({ onLogged }) {
               value={email}
               onChangeText={setEmail}
               placeholder="seuemail@dominio.com"
-              keyboardType={Platform.OS === "web" ? "default" : "email-address"}
-              autoCapitalize="none"
+              keyboardType={kb("email")}
             />
 
             <LabeledInput
@@ -932,12 +883,10 @@ function AuthScreen({ onLogged }) {
               value={pass}
               onChangeText={setPass}
               placeholder="••••••••"
-              keyboardType={kb()}
-              autoCapitalize="none"
               secure={!showPass}
               rightNode={
-                <TouchableOpacity onPress={() => setShowPass((v) => !v)} style={{ paddingVertical: 6, paddingLeft: 8 }}>
-                  <Text style={{ color: UI.info, fontWeight: "700" }}>{showPass ? "Ocultar" : "Mostrar"}</Text>
+                <TouchableOpacity onPress={() => setShowPass((v) => !v)} style={{ paddingVertical: 6, paddingHorizontal: 8 }}>
+                  <Text style={{ color: UI.info, fontWeight: "900" }}>{showPass ? "Ocultar" : "Mostrar"}</Text>
                 </TouchableOpacity>
               }
             />
@@ -948,12 +897,10 @@ function AuthScreen({ onLogged }) {
                 value={pass2}
                 onChangeText={setPass2}
                 placeholder="••••••••"
-                keyboardType={kb()}
-                autoCapitalize="none"
                 secure={!showPass2}
                 rightNode={
-                  <TouchableOpacity onPress={() => setShowPass2((v) => !v)} style={{ paddingVertical: 6, paddingLeft: 8 }}>
-                    <Text style={{ color: UI.info, fontWeight: "700" }}>{showPass2 ? "Ocultar" : "Mostrar"}</Text>
+                  <TouchableOpacity onPress={() => setShowPass2((v) => !v)} style={{ paddingVertical: 6, paddingHorizontal: 8 }}>
+                    <Text style={{ color: UI.info, fontWeight: "900" }}>{showPass2 ? "Ocultar" : "Mostrar"}</Text>
                   </TouchableOpacity>
                 }
               />
@@ -969,7 +916,7 @@ function AuthScreen({ onLogged }) {
 
             {mode === "login" && (
               <TouchableOpacity onPress={doResetPassword} style={{ marginTop: 10, alignSelf: "flex-start" }}>
-                <Text style={{ color: UI.info, fontWeight: "700", textAlign: "left" }}>Esqueci minha senha</Text>
+                <Text style={{ color: UI.info, fontWeight: "900" }}>Esqueci minha senha</Text>
               </TouchableOpacity>
             )}
 
@@ -997,109 +944,37 @@ function AuthScreen({ onLogged }) {
 }
 
 /** =========================
- *  App
+ *  APP
  *  ========================= */
 export default function App() {
   const nowRef = useRef(new Date());
   const now = nowRef.current;
 
-  /** ===== sessão/usuário ===== */
+  /** auth */
   const [authChecked, setAuthChecked] = useState(false);
   const [session, setSession] = useState(null);
   const user = session?.user || null;
 
-  /** ===== role ===== */
+  /** role */
   const [role, setRole] = useState("user"); // user | admin
 
-  /** ===== Abas ===== */
+  /** tabs */
   const [tab, setTab] = useState("cadastro");
   const [menuOpen, setMenuOpen] = useState(false);
 
-  /** ===== vendas / clientes ===== */
+  /** data */
   const [sales, setSales] = useState([]);
   const [clients, setClients] = useState([]);
 
-  /** ===== toast ===== */
+  /** toast */
   const [toast, setToast] = useState({ visible: false, message: "", type: "info" });
-
-  /** ===== formulário de venda ===== */
-  const [clientId, setClientId] = useState("none");
-  const [providerId, setProviderId] = useState(PROVIDERS[0].id);
-  const [faceCents, setFaceCents] = useState(10000);
-  const [vaCents, setVaCents] = useState(0);
-  const [vrCents, setVrCents] = useState(0);
-  const [salePctStr, setSalePctStr] = useState("15");
-
-  /** ===== data/hora da venda ===== */
-  const [selYear, setSelYear] = useState(now.getFullYear());
-  const [selMonth, setSelMonth] = useState(now.getMonth() + 1);
-  const [selDay, setSelDay] = useState(now.getDate());
-  const [selHour, setSelHour] = useState(now.getHours());
-  const [selMinute, setSelMinute] = useState(Math.floor(now.getMinutes() / 5) * 5);
-  const [useNowTime, setUseNowTime] = useState(true);
-
-  /** ===== filtros de vendas ===== */
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [year, setYear] = useState(now.getFullYear());
-  const [soldBaseVendas, setSoldBaseVendas] = useState("face");
-  const [providerFilterVendas, setProviderFilterVendas] = useState("all");
-  const [statusFilterVendas, setStatusFilterVendas] = useState("all");
-
-  /** ===== resumo ===== */
-  const currentMonth = now.getMonth() + 1;
-  const currentYear = now.getFullYear();
-  const [providerFilterResumo, setProviderFilterResumo] = useState("all");
-  const [soldBaseResumo, setSoldBaseResumo] = useState("face");
-
-  /** ===== calendário de recebíveis ===== */
-  const [calMonth, setCalMonth] = useState(now.getMonth() + 1);
-  const [calYear, setCalYear] = useState(now.getFullYear());
-
-  // Feriados SP (para o ano do calendário selecionado)
-  const holidaySetSP = useMemo(() => buildHolidaySetSP(calYear), [calYear]);
-
-  /** ===== edição / pagamento ===== */
-  const [editSale, setEditSale] = useState(null);
-  const [markPaidSale, setMarkPaidSale] = useState(null);
-  const [paidAmountCents, setPaidAmountCents] = useState(0);
-  const [paidMethod, setPaidMethod] = useState("pix");
-  const [paidNotes, setPaidNotes] = useState("");
-
-  /** ===== confirmar exclusões ===== */
-  const [confirmDeleteClient, setConfirmDeleteClient] = useState(null);
-  const [confirmDeleteSale, setConfirmDeleteSale] = useState(null);
-
-  /** ===== editar cliente ===== */
-  const [editClient, setEditClient] = useState(null);
-  const [editCliName, setEditCliName] = useState("");
-  const [editCliPhone, setEditCliPhone] = useState("");
-  const [editCliCpf, setEditCliCpf] = useState("");
-  const [editCliPixType, setEditCliPixType] = useState("cpf");
-  const [editCliPixKey, setEditCliPixKey] = useState("");
-  const [editCliProviderId, setEditCliProviderId] = useState(PROVIDERS[0].id);
-
-  /** ===== clientes – form ===== */
-  const [cliName, setCliName] = useState("");
-  const [cliPhone, setCliPhone] = useState("");
-  const [cliCpf, setCliCpf] = useState("");
-  const [cliPixType, setCliPixType] = useState("cpf");
-  const [cliPixKey, setCliPixKey] = useState("");
-  const [cliProviderId, setCliProviderId] = useState(PROVIDERS[0].id);
-
-  /** ===== pesquisa/ordenação clientes ===== */
-  const [clientSearch, setClientSearch] = useState("");
-  const [clientSort, setClientSort] = useState("name_asc");
-
-  /** ===== status conexão (simples) ===== */
-  const [syncState, setSyncState] = useState("online"); // online | offline
-
   const showToast = (message, type = "info", ms = 2200) => {
     setToast({ visible: true, message, type });
-    setTimeout(() => {
-      setToast((t) => ({ ...t, visible: false }));
-    }, ms);
+    setTimeout(() => setToast((t) => ({ ...t, visible: false })), ms);
   };
 
+  /** sync state */
+  const [syncState, setSyncState] = useState("online"); // online | offline
   const runWithSyncStatus = async (fn) => {
     try {
       const out = await fn();
@@ -1111,6 +986,71 @@ export default function App() {
     }
   };
 
+  /** sale form */
+  const [clientId, setClientId] = useState("none");
+  const [providerId, setProviderId] = useState(PROVIDERS[0].id);
+  const [faceCents, setFaceCents] = useState(10000);
+  const [vaCents, setVaCents] = useState(0);
+  const [vrCents, setVrCents] = useState(0);
+  const [salePctStr, setSalePctStr] = useState("15");
+
+  /** sale datetime */
+  const [selYear, setSelYear] = useState(now.getFullYear());
+  const [selMonth, setSelMonth] = useState(now.getMonth() + 1);
+  const [selDay, setSelDay] = useState(now.getDate());
+  const [selHour, setSelHour] = useState(now.getHours());
+  const [selMinute, setSelMinute] = useState(Math.floor(now.getMinutes() / 5) * 5);
+  const [useNowTime, setUseNowTime] = useState(true);
+
+  /** vendas filtros */
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = useState(now.getFullYear());
+  const [soldBaseVendas, setSoldBaseVendas] = useState("face");
+  const [providerFilterVendas, setProviderFilterVendas] = useState("all");
+  const [statusFilterVendas, setStatusFilterVendas] = useState("all");
+
+  /** resumo */
+  const currentMonth = now.getMonth() + 1;
+  const currentYear = now.getFullYear();
+  const [providerFilterResumo, setProviderFilterResumo] = useState("all");
+  const [soldBaseResumo, setSoldBaseResumo] = useState("face");
+
+  /** calendário recebíveis */
+  const [calMonth, setCalMonth] = useState(now.getMonth() + 1);
+  const [calYear, setCalYear] = useState(now.getFullYear());
+  const holidaySetSP = useMemo(() => buildHolidaySetSP(calYear), [calYear]);
+
+  /** edit/payment/delete */
+  const [editSale, setEditSale] = useState(null);
+  const [markPaidSale, setMarkPaidSale] = useState(null);
+  const [paidAmountCents, setPaidAmountCents] = useState(0);
+  const [paidMethod, setPaidMethod] = useState("pix");
+  const [paidNotes, setPaidNotes] = useState("");
+
+  const [confirmDeleteSale, setConfirmDeleteSale] = useState(null);
+  const [confirmDeleteClient, setConfirmDeleteClient] = useState(null);
+
+  /** edit client */
+  const [editClient, setEditClient] = useState(null);
+  const [editCliName, setEditCliName] = useState("");
+  const [editCliPhone, setEditCliPhone] = useState("");
+  const [editCliCpf, setEditCliCpf] = useState("");
+  const [editCliPixType, setEditCliPixType] = useState("cpf");
+  const [editCliPixKey, setEditCliPixKey] = useState("");
+  const [editCliProviderId, setEditCliProviderId] = useState(PROVIDERS[0].id);
+
+  /** add client form */
+  const [cliName, setCliName] = useState("");
+  const [cliPhone, setCliPhone] = useState("");
+  const [cliCpf, setCliCpf] = useState("");
+  const [cliPixType, setCliPixType] = useState("cpf");
+  const [cliPixKey, setCliPixKey] = useState("");
+  const [cliProviderId, setCliProviderId] = useState(PROVIDERS[0].id);
+
+  /** clients search/sort */
+  const [clientSearch, setClientSearch] = useState("");
+  const [clientSort, setClientSort] = useState("name_asc");
+
   /** =========================
    *  AUTH SESSION
    *  ========================= */
@@ -1121,15 +1061,12 @@ export default function App() {
         const { data } = await supabase.auth.getSession();
         setSession(data?.session ?? null);
 
-        const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
-          setSession(newSession);
-        });
+        const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => setSession(newSession));
         sub = listener?.subscription;
       } finally {
         setAuthChecked(true);
       }
     })();
-
     return () => sub?.unsubscribe?.();
   }, []);
 
@@ -1146,14 +1083,12 @@ export default function App() {
   };
 
   /** =========================
-   *  ROLE (profile)
+   *  ROLE
    *  ========================= */
   const fetchRole = async () => {
     try {
       if (!user?.id) return setRole("user");
-
       const { data, error } = await supabase.from(PROFILE_TABLE).select("role").eq("id", user.id).single();
-
       if (error || !data?.role) {
         try {
           await supabase.from(PROFILE_TABLE).insert([{ id: user.id, role: "user" }]);
@@ -1170,7 +1105,7 @@ export default function App() {
   };
 
   /** =========================
-   *  SALES (Supabase)
+   *  SALES
    *  ========================= */
   const mapRowToSale = (r) => ({
     id: r.id,
@@ -1195,21 +1130,17 @@ export default function App() {
 
   const loadSalesFromSupabase = async ({ silent = false } = {}) => {
     if (!user?.id) return;
-
     try {
       const { data, error } = await runWithSyncStatus(() =>
         supabase.from(SALES_TABLE).select("*").order("date_at", { ascending: false })
       );
-
       if (error) {
         if (!silent) Alert.alert("Erro", "Não consegui carregar as vendas do Supabase.");
         return;
       }
-
       const mapped = (data || []).map(mapRowToSale);
       setSales(mapped);
       setClients((prev) => recalcClientAggregates(prev, mapped));
-
       try {
         if (salesCacheKey) await AsyncStorage.setItem(salesCacheKey, JSON.stringify(mapped));
       } catch {}
@@ -1219,7 +1150,7 @@ export default function App() {
   };
 
   /** =========================
-   *  CLIENTS (Supabase + Async cache)
+   *  CLIENTS
    *  ========================= */
   const clientsCacheKey = user?.id ? `${STORAGE_CLIENTS_CACHE_PREFIX}${user.id}` : null;
 
@@ -1251,14 +1182,12 @@ export default function App() {
       if (!clientsCacheKey) return;
       const raw = await AsyncStorage.getItem(clientsCacheKey);
       const loaded = raw ? JSON.parse(raw) : [];
-      const recalced = recalcClientAggregates(loaded, sales);
-      setClients(recalced);
+      setClients(recalcClientAggregates(loaded, sales));
     } catch {}
   };
 
   const upsertClientSupabase = async (client) => {
     if (!user?.id) return;
-
     const row = {
       id: client.id,
       created_by: user.id,
@@ -1270,7 +1199,6 @@ export default function App() {
       default_provider_id: client.defaultProviderId || PROVIDERS[0].id,
       created_at: client.createdAt || new Date().toISOString(),
     };
-
     const { error } = await runWithSyncStatus(() =>
       supabase.from(CLIENTS_TABLE).upsert([row], { onConflict: "id" })
     );
@@ -1279,12 +1207,10 @@ export default function App() {
 
   const loadClientsFromSupabase = async () => {
     if (!user?.id) return;
-
     try {
       const { data, error } = await runWithSyncStatus(() =>
         supabase.from(CLIENTS_TABLE).select("*").order("created_at", { ascending: false })
       );
-
       if (error) return;
 
       const remote = (data || []).map(mapRowToClient);
@@ -1306,21 +1232,18 @@ export default function App() {
           } catch {
             remoteMap.set(id, { ...lc, pendingSync: true });
           }
-        } else {
-          if (lc?.pendingSync) {
-            try {
-              await upsertClientSupabase(lc);
-              remoteMap.set(id, { ...remoteMap.get(id), pendingSync: false });
-            } catch {
-              remoteMap.set(id, { ...remoteMap.get(id), pendingSync: true });
-            }
+        } else if (lc?.pendingSync) {
+          try {
+            await upsertClientSupabase(lc);
+            remoteMap.set(id, { ...remoteMap.get(id), pendingSync: false });
+          } catch {
+            remoteMap.set(id, { ...remoteMap.get(id), pendingSync: true });
           }
         }
       }
 
       const merged = Array.from(remoteMap.values());
-      const recalced = recalcClientAggregates(merged, sales);
-      await persistClientsCache(recalced);
+      await persistClientsCache(recalcClientAggregates(merged, sales));
     } catch {}
   };
 
@@ -1338,7 +1261,6 @@ export default function App() {
         } catch {}
       }
     }
-
     if (changed) await persistClientsCache(recalcClientAggregates(base, sales));
 
     try {
@@ -1350,14 +1272,14 @@ export default function App() {
   };
 
   /** =========================
-   *  Auto-refresh: ao voltar pro app / a cada 20s
+   *  Auto-refresh
    *  ========================= */
   useEffect(() => {
     if (!user?.id) return;
 
     let mounted = true;
 
-    const restoreCache = async () => {
+    const restoreSalesCache = async () => {
       try {
         if (!salesCacheKey) return;
         const raw = await AsyncStorage.getItem(salesCacheKey);
@@ -1365,7 +1287,7 @@ export default function App() {
       } catch {}
     };
 
-    restoreCache();
+    restoreSalesCache();
     restoreClientsCache();
     loadSalesFromSupabase({ silent: true });
     loadClientsFromSupabase();
@@ -1390,10 +1312,9 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
-  /** Quando logar */
+  /** on login */
   useEffect(() => {
     if (!user?.id) return;
-
     (async () => {
       await fetchRole();
       await restoreClientsCache();
@@ -1403,7 +1324,9 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
-  /** ===== Helpers de selects ===== */
+  /** =========================
+   *  selects helpers
+   *  ========================= */
   const availableYears = useMemo(() => {
     const yearsSet = new Set();
     sales.forEach((s) => yearsSet.add(new Date(s.dateISO).getFullYear()));
@@ -1414,10 +1337,7 @@ export default function App() {
   const maxDays = useMemo(() => daysInMonth(selYear, selMonth), [selYear, selMonth]);
   useEffect(() => setSelDay((d) => Math.min(d, maxDays)), [maxDays]);
 
-  const dayOptions = useMemo(
-    () => Array.from({ length: maxDays }, (_, i) => ({ label: pad2(i + 1), value: i + 1 })),
-    [maxDays]
-  );
+  const dayOptions = useMemo(() => Array.from({ length: maxDays }, (_, i) => ({ label: pad2(i + 1), value: i + 1 })), [maxDays]);
   const monthOptions = useMemo(() => Array.from({ length: 12 }, (_, i) => ({ label: MONTHS[i], value: i + 1 })), []);
   const yearOptions = useMemo(() => {
     const years = new Set(availableYears);
@@ -1430,12 +1350,9 @@ export default function App() {
   }, [availableYears, now]);
 
   const hourOptions = useMemo(() => Array.from({ length: 24 }, (_, h) => ({ label: pad2(h), value: h })), []);
-  const minuteOptions = useMemo(
-    () => Array.from({ length: 12 }, (_, i) => i * 5).map((m) => ({ label: pad2(m), value: m })),
-    []
-  );
+  const minuteOptions = useMemo(() => Array.from({ length: 12 }, (_, i) => i * 5).map((m) => ({ label: pad2(m), value: m })), []);
 
-  /** ===== Clientes ===== */
+  /** clients select */
   const clientsOptions = useMemo(
     () => [
       { label: "Sem cliente", value: "none" },
@@ -1445,6 +1362,7 @@ export default function App() {
     ],
     [clients]
   );
+
   const getClientById = (id) => clients.find((c) => c.id === id);
 
   useEffect(() => {
@@ -1455,11 +1373,12 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId]);
 
-  /** ===== busca/ordenação clientes ===== */
+  /** =========================
+   *  clients search/sort
+   *  ========================= */
   const filteredClients = useMemo(() => {
     const q = String(clientSearch || "").trim().toLowerCase();
     if (!q) return clients;
-
     return clients.filter((c) => {
       const haystack = [c.name, c.phone, c.cpf, c.pixKey, c.pixType, providerName(c.defaultProviderId)]
         .filter(Boolean)
@@ -1487,7 +1406,6 @@ export default function App() {
       case "pending_sync_first":
         arr.sort((a, b) => Number(!!b.pendingSync) - Number(!!a.pendingSync) || byNameAsc(a, b));
         break;
-      case "name_asc":
       default:
         arr.sort(byNameAsc);
         break;
@@ -1495,24 +1413,59 @@ export default function App() {
     return arr;
   }, [filteredClients, clientSort]);
 
-  /** ===== contagem de vendas vinculadas ao excluir cliente ===== */
+  /** =========================
+   *  linked sales count for delete client
+   *  ========================= */
   const confirmDeleteClientLinkedSalesCount = useMemo(() => {
     if (!confirmDeleteClient?.id) return 0;
     return sales.filter((s) => s.clientId === confirmDeleteClient.id).length;
   }, [sales, confirmDeleteClient]);
 
-  /** ===== CONTADOR DE PENDENTES NO TOPO ===== */
-  const pendingSalesCount = useMemo(() => sales.filter((s) => !s.paid).length, [sales]);
-  const pendingSalesAmountCents = useMemo(() => {
+  /** =========================
+   *  PENDING banner coherent with Vendas&Exportar
+   *  ========================= */
+  const pendingAll = useMemo(() => sales.filter((s) => !s.paid), [sales]);
+
+  const pendingInSelectedMonth = useMemo(() => {
+    return sales.filter((s) => {
+      if (s.paid) return false;
+      const d = new Date(s.dateISO);
+      const okMY = d.getMonth() + 1 === month && d.getFullYear() === year;
+      const okProvider = providerFilterVendas === "all" ? true : s.providerId === providerFilterVendas;
+      return okMY && okProvider;
+    });
+  }, [sales, month, year, providerFilterVendas]);
+
+  const pendingInSelectedAmountCents = useMemo(() => {
     let total = 0;
-    for (const s of sales) {
-      if (s.paid) continue;
-      const faceCents_ = s.faceCents || 0;
-      const feeCents = Math.round(faceCents_ * (s.salePct || 0));
-      total += Math.max(0, faceCents_ - feeCents);
+    for (const s of pendingInSelectedMonth) {
+      const faceC = s.faceCents || 0;
+      const feeC = Math.round(faceC * (s.salePct || 0));
+      total += Math.max(0, faceC - feeC);
     }
     return total;
-  }, [sales]);
+  }, [pendingInSelectedMonth]);
+
+  const pendingOtherCount = useMemo(
+    () => Math.max(0, pendingAll.length - pendingInSelectedMonth.length),
+    [pendingAll.length, pendingInSelectedMonth.length]
+  );
+
+  const newestPending = useMemo(() => {
+    if (pendingAll.length === 0) return null;
+    return [...pendingAll].sort((a, b) => new Date(b.dateISO).getTime() - new Date(a.dateISO).getTime())[0];
+  }, [pendingAll]);
+
+  const goToPending = () => {
+    if (!newestPending) return;
+    const d = new Date(newestPending.dateISO);
+    setTab("vendas");
+    setStatusFilterVendas("pending");
+    setProviderFilterVendas("all");
+    setMonth(d.getMonth() + 1);
+    setYear(d.getFullYear());
+    showToast("Mostrando pendentes do mês correto.", "info", 1600);
+  };
 
   /** =========================
    *  RESUMO
@@ -1530,14 +1483,14 @@ export default function App() {
     let totalFace = 0,
       totalFee = 0,
       totalProfit = 0;
+
     monthSalesResumo.forEach((s) => {
       const face = (s.faceCents || 0) / 100;
-      const fee = face * (s.salePct || 0);
-      const ret = providerRetention(s.providerId);
       totalFace += face;
-      totalFee += fee;
-      totalProfit += face * ((s.salePct || 0) - ret);
+      totalFee += face * (s.salePct || 0);
+      totalProfit += face * ((s.salePct || 0) - providerRetention(s.providerId));
     });
+
     const vendido = soldBaseResumo === "face" ? totalFace : totalFee;
     return { vendido, totalFace, totalFee, totalProfit };
   }, [monthSalesResumo, soldBaseResumo]);
@@ -1561,45 +1514,36 @@ export default function App() {
       if (providerFilterResumo !== "all" && s.providerId !== providerFilterResumo) return;
 
       const face = (s.faceCents || 0) / 100;
-      const ret = providerRetention(s.providerId);
-      arr[d.getMonth()] += face * ((s.salePct || 0) - ret);
+      arr[d.getMonth()] += face * ((s.salePct || 0) - providerRetention(s.providerId));
     });
     return arr;
   }, [sales, currentYear, providerFilterResumo]);
 
   /** =========================
-   *  CALENDÁRIO DE RECEBÍVEIS (D+15 + útil SP)
-   * ========================= */
+   *  RECEIVABLES (calendar)
+   *  ========================= */
   const receivables = useMemo(() => {
     return (sales || []).map((s) => {
-      const saleDate = new Date(s.dateISO);
       const dueDate = dueDateDPlus15Business(s.dateISO, holidaySetSP);
-
       const faceCents_ = s.faceCents || 0;
 
-      // "Vou receber" = Face - Retenção (3,6005%)
       const retentionPct = providerRetention(s.providerId);
       const retentionCents = Math.round(faceCents_ * retentionPct);
       const receiveCents = Math.max(0, faceCents_ - retentionCents);
 
-      // "Transferido ao cliente" = Face - (% venda)
       const feeCents = Math.round(faceCents_ * (s.salePct || 0));
       const transferClientCents = Math.max(0, faceCents_ - feeCents);
 
-      // Lucro = fee - retenção
       const profitCents = Math.max(0, feeCents - retentionCents);
 
       return {
         ...s,
-        saleDateISO: saleDate.toISOString(),
         dueDateISO: dueDate.toISOString(),
         dueY: dueDate.getFullYear(),
         dueM: dueDate.getMonth() + 1,
         dueD: dueDate.getDate(),
         daysRemaining: daysLeft(dueDate),
-
         faceCents: faceCents_,
-        retentionCents,
         receiveCents,
         transferClientCents,
         profitCents,
@@ -1614,10 +1558,10 @@ export default function App() {
   }, [receivables, calYear, calMonth]);
 
   const receivablesTotals = useMemo(() => {
-    let soldFaceCents = 0;
-    let receiveCents = 0;
-    let transferClientCents = 0;
-    let profitCents = 0;
+    let soldFaceCents = 0,
+      receiveCents = 0,
+      transferClientCents = 0,
+      profitCents = 0;
 
     receivablesFiltered.forEach((r) => {
       soldFaceCents += r.faceCents || 0;
@@ -1641,7 +1585,7 @@ export default function App() {
   }, [receivablesFiltered]);
 
   /** =========================
-   *  ADD CLIENTE
+   *  ADD CLIENT
    *  ========================= */
   const handleAddClient = async () => {
     const name = (cliName || "").trim();
@@ -1687,7 +1631,7 @@ export default function App() {
   };
 
   /** =========================
-   *  ADD VENDA
+   *  ADD SALE
    *  ========================= */
   const derivedFaceCents = (vaCents || 0) + (vrCents || 0);
   const faceCentsToUse = derivedFaceCents > 0 ? derivedFaceCents : faceCents || 0;
@@ -1749,7 +1693,9 @@ export default function App() {
     }
   };
 
-  /** ===== Exportar CSV ===== */
+  /** =========================
+   *  EXPORT CSV
+   *  ========================= */
   const handleExportCSV = async () => {
     if (sales.length === 0) return Alert.alert("Nada para exportar", "Registre ao menos uma venda.");
 
@@ -1838,13 +1784,16 @@ export default function App() {
     }
   };
 
-  /** ===== Filtros & Totais ===== */
+  /** =========================
+   *  VENDAS FILTERS
+   *  ========================= */
   const monthSalesVendas = useMemo(() => {
     return sales.filter((s) => {
       const d = new Date(s.dateISO);
       const okMY = d.getMonth() + 1 === month && d.getFullYear() === year;
       const okProvider = providerFilterVendas === "all" ? true : s.providerId === providerFilterVendas;
-      const okStatus = statusFilterVendas === "all" ? true : statusFilterVendas === "paid" ? !!s.paid : !s.paid;
+      const okStatus =
+        statusFilterVendas === "all" ? true : statusFilterVendas === "paid" ? !!s.paid : !s.paid;
       return okMY && okProvider && okStatus;
     });
   }, [sales, month, year, providerFilterVendas, statusFilterVendas]);
@@ -1876,8 +1825,11 @@ export default function App() {
     return tot;
   }, [sales, month, year]);
 
-  /** ===== Editar venda ===== */
+  /** =========================
+   *  EDIT / PAY / DELETE SALE
+   *  ========================= */
   const openEdit = (s) => setEditSale({ ...s });
+
   const saveEdit = async () => {
     if (!editSale) return;
 
@@ -1905,14 +1857,11 @@ export default function App() {
     }
   };
 
-  /** ===== Marcar pago ===== */
   const openMarkPaidModal = (s) => {
     setMarkPaidSale(s);
-
     const faceCents_ = s.faceCents || 0;
     const feeCents_ = Math.round(faceCents_ * (s.salePct || 0));
     const payoutCents = Math.max(0, faceCents_ - feeCents_);
-
     setPaidAmountCents(payoutCents);
     setPaidMethod("pix");
     setPaidNotes("");
@@ -1931,7 +1880,9 @@ export default function App() {
     };
 
     try {
-      const { error } = await runWithSyncStatus(() => supabase.from(SALES_TABLE).update(upd).eq("id", markPaidSale.id));
+      const { error } = await runWithSyncStatus(() =>
+        supabase.from(SALES_TABLE).update(upd).eq("id", markPaidSale.id)
+      );
       if (error) return Alert.alert("Erro", error.message);
 
       setMarkPaidSale(null);
@@ -1943,13 +1894,7 @@ export default function App() {
   };
 
   const undoPaid = async (id) => {
-    const upd = {
-      paid: false,
-      paid_at: null,
-      paid_amount_cents: null,
-      paid_method: null,
-      paid_notes: null,
-    };
+    const upd = { paid: false, paid_at: null, paid_amount_cents: null, paid_method: null, paid_notes: null };
 
     try {
       const { error } = await runWithSyncStatus(() => supabase.from(SALES_TABLE).update(upd).eq("id", id));
@@ -1962,7 +1907,6 @@ export default function App() {
     }
   };
 
-  /** ===== Excluir venda ===== */
   const openConfirmDeleteSale = (sale) => setConfirmDeleteSale(sale);
   const cancelDeleteSale = () => setConfirmDeleteSale(null);
 
@@ -1982,7 +1926,9 @@ export default function App() {
     }
   };
 
-  /** ===== Excluir cliente ===== */
+  /** =========================
+   *  DELETE / EDIT CLIENT
+   *  ========================= */
   const openConfirmDeleteClient = (client) => setConfirmDeleteClient(client);
   const cancelDeleteClient = () => setConfirmDeleteClient(null);
 
@@ -1991,7 +1937,6 @@ export default function App() {
     if (!client) return;
 
     const clientIdToDelete = client.id;
-
     const newClients = clients.filter((c) => c.id !== clientIdToDelete);
     if (clientId === clientIdToDelete) setClientId("none");
     await persistClientsCache(recalcClientAggregates(newClients, sales));
@@ -2005,7 +1950,6 @@ export default function App() {
     showToast("Cliente excluído.", "success");
   };
 
-  /** ===== Editar cliente ===== */
   const openEditClient = (c) => {
     setEditClient(c);
     setEditCliName(c.name || "");
@@ -2053,14 +1997,14 @@ export default function App() {
   };
 
   /** =========================
-   *  TABS
+   *  TABS UI
    *  ========================= */
   function VendasTab() {
     return (
       <FlatList
         ListHeaderComponent={
           <View style={{ padding: 16 }}>
-            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "700", marginBottom: 8, textAlign: "left" }}>
+            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "900", marginBottom: 8, textAlign: "left" }}>
               Vendas & Exportar
             </Text>
 
@@ -2114,10 +2058,20 @@ export default function App() {
             </View>
 
             <View style={{ flexDirection: "row", gap: 12, marginTop: 12, flexWrap: "wrap" }}>
-              <Card title="Vendido no mês" value={currencyBR(totalsVendas.vendido)} />
-              <Card title="Lucro no mês" value={currencyBR(totalsVendas.totalProfit)} />
-              <Card title="Transferido no mês" value={currencyBR(transferredVendas)} />
+              <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+                <Text style={{ color: UI.textMuted, fontSize: 12 }}>Vendido no mês</Text>
+                <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 4 }}>{currencyBR(totalsVendas.vendido)}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+                <Text style={{ color: UI.textMuted, fontSize: 12 }}>Lucro no mês</Text>
+                <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 4 }}>{currencyBR(totalsVendas.totalProfit)}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+                <Text style={{ color: UI.textMuted, fontSize: 12 }}>Transferido no mês</Text>
+                <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 4 }}>{currencyBR(transferredVendas)}</Text>
+              </View>
             </View>
+
             <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 8, textAlign: "left" }}>
               (Face: {currencyBR(totalsVendas.totalFace)} · Cobrado: {currencyBR(totalsVendas.totalFee)})
             </Text>
@@ -2127,7 +2081,7 @@ export default function App() {
               <SecondaryButton title={`Exportar CSV (${String(year)}-${pad2(month)})`} onPress={handleExportCSV} />
             </View>
 
-            <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700", marginTop: 16, textAlign: "left" }}>
+            <Text style={{ color: "#fff", fontSize: 16, fontWeight: "900", marginTop: 16, textAlign: "left" }}>
               Vendas do mês selecionado
             </Text>
           </View>
@@ -2142,25 +2096,13 @@ export default function App() {
 
           const fee = face * (s.salePct || 0);
           const payout = face - fee;
-
           const profit = face * ((s.salePct || 0) - providerRetention(s.providerId));
           const time = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
           return (
-            <View
-              style={{
-                marginHorizontal: 16,
-                marginBottom: 10,
-                backgroundColor: UI.panel,
-                padding: 12,
-                borderRadius: 12,
-                borderColor: UI.border,
-                borderWidth: 1,
-              }}
-            >
-              <Text style={{ color: UI.text, fontWeight: "700", textAlign: "left" }}>
-                {(s.clientName ? s.clientName + " • " : "") + providerName(s.providerId)} — {d.toLocaleDateString("pt-BR")}{" "}
-                {time}
+            <View style={{ marginHorizontal: 16, marginBottom: 10, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+              <Text style={{ color: UI.text, fontWeight: "900", textAlign: "left" }}>
+                {(s.clientName ? s.clientName + " • " : "") + providerName(s.providerId)} — {d.toLocaleDateString("pt-BR")} {time}
               </Text>
 
               {va > 0 || vr > 0 ? (
@@ -2175,7 +2117,9 @@ export default function App() {
                 Venda: {((s.salePct || 0) * 100).toFixed(2)}% · Retenção: {(providerRetention(s.providerId) * 100).toFixed(4)}%
               </Text>
 
-              <Text style={{ color: UI.text, marginTop: 4, textAlign: "left" }}>Transferir ao cliente: {currencyBR(payout)}</Text>
+              <Text style={{ color: UI.text, marginTop: 4, textAlign: "left" }}>
+                Transferir ao cliente: {currencyBR(payout)}
+              </Text>
 
               {s.paid && (
                 <Text style={{ color: UI.textMuted, marginTop: 2, textAlign: "left" }}>
@@ -2186,51 +2130,35 @@ export default function App() {
                 </Text>
               )}
 
-              <View style={{ marginTop: 6, flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                <Text style={{ color: UI.greenText, textAlign: "left" }}>Lucro: {currencyBR(profit)}</Text>
+              <View style={{ marginTop: 8, flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                <Text style={{ color: UI.greenText, fontWeight: "900" }}>Lucro: {currencyBR(profit)}</Text>
 
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                   <StatusPill paid={s.paid} paidAtISO={s.paidAtISO} />
 
                   {!s.paid ? (
-                    <TouchableOpacity
-                      onPress={() => openMarkPaidModal(s)}
-                      style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.success, borderRadius: 8 }}
-                    >
-                      <Text style={{ color: "#fff", fontWeight: "700", textAlign: "center" }}>Marcar pago</Text>
+                    <TouchableOpacity onPress={() => openMarkPaidModal(s)} style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.success, borderRadius: 10 }}>
+                      <Text style={{ color: "#fff", fontWeight: "900" }}>Marcar pago</Text>
                     </TouchableOpacity>
                   ) : (
-                    <TouchableOpacity
-                      onPress={() => undoPaid(s.id)}
-                      style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.warning, borderRadius: 8 }}
-                    >
-                      <Text style={{ color: UI.bg, fontWeight: "800", textAlign: "center" }}>Desfazer</Text>
+                    <TouchableOpacity onPress={() => undoPaid(s.id)} style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.warning, borderRadius: 10 }}>
+                      <Text style={{ color: UI.bg, fontWeight: "900" }}>Desfazer</Text>
                     </TouchableOpacity>
                   )}
 
-                  <TouchableOpacity
-                    onPress={() => openEdit(s)}
-                    style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.primary, borderRadius: 8 }}
-                  >
-                    <Text style={{ color: "#fff", fontWeight: "700", textAlign: "center" }}>Editar</Text>
+                  <TouchableOpacity onPress={() => openEdit(s)} style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.primary, borderRadius: 10 }}>
+                    <Text style={{ color: "#fff", fontWeight: "900" }}>Editar</Text>
                   </TouchableOpacity>
 
-                  <TouchableOpacity
-                    onPress={() => openConfirmDeleteSale(s)}
-                    style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.danger, borderRadius: 8 }}
-                  >
-                    <Text style={{ color: "#fff", fontWeight: "700", textAlign: "center" }}>Apagar</Text>
+                  <TouchableOpacity onPress={() => openConfirmDeleteSale(s)} style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.danger, borderRadius: 10 }}>
+                    <Text style={{ color: "#fff", fontWeight: "900" }}>Apagar</Text>
                   </TouchableOpacity>
                 </View>
               </View>
             </View>
           );
         }}
-        ListEmptyComponent={
-          <Text style={{ color: UI.textMuted, textAlign: "center", marginTop: 24 }}>
-            Nenhuma venda para o mês/ano/filtro selecionados.
-          </Text>
-        }
+        ListEmptyComponent={<Text style={{ color: UI.textMuted, textAlign: "center", marginTop: 24 }}>Nenhuma venda para o mês/ano/filtro selecionados.</Text>}
         contentContainerStyle={{ paddingBottom: 40 }}
       />
     );
@@ -2239,7 +2167,7 @@ export default function App() {
   function ResumoTab() {
     return (
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-        <Text style={{ color: "#fff", fontSize: 22, fontWeight: "700", marginBottom: 8, textAlign: "left" }}>
+        <Text style={{ color: "#fff", fontSize: 22, fontWeight: "900", marginBottom: 8, textAlign: "left" }}>
           Resumo — {MONTHS[currentMonth - 1]} / {currentYear}
         </Text>
 
@@ -2263,9 +2191,18 @@ export default function App() {
         </View>
 
         <View style={{ flexDirection: "row", gap: 12, marginTop: 12, flexWrap: "wrap" }}>
-          <Card title="Vendido no mês" value={currencyBR(totalsResumo.vendido)} />
-          <Card title="Lucro no mês" value={currencyBR(totalsResumo.totalProfit)} />
-          <Card title="Transferido no mês" value={currencyBR(transferredResumo)} />
+          <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+            <Text style={{ color: UI.textMuted, fontSize: 12 }}>Vendido no mês</Text>
+            <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 4 }}>{currencyBR(totalsResumo.vendido)}</Text>
+          </View>
+          <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+            <Text style={{ color: UI.textMuted, fontSize: 12 }}>Lucro no mês</Text>
+            <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 4 }}>{currencyBR(totalsResumo.totalProfit)}</Text>
+          </View>
+          <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+            <Text style={{ color: UI.textMuted, fontSize: 12 }}>Transferido no mês</Text>
+            <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 4 }}>{currencyBR(transferredResumo)}</Text>
+          </View>
         </View>
 
         <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 8, textAlign: "left" }}>
@@ -2274,9 +2211,7 @@ export default function App() {
 
         <BarsChart
           data={seriesYearProfitResumo}
-          title={`Lucro por mês • ${currentYear}${
-            providerFilterResumo !== "all" ? " — " + providerName(providerFilterResumo) : ""
-          }`}
+          title={`Lucro por mês • ${currentYear}${providerFilterResumo !== "all" ? " — " + providerName(providerFilterResumo) : ""}`}
         />
       </ScrollView>
     );
@@ -2285,7 +2220,7 @@ export default function App() {
   function CalendarioRecebiveisTab() {
     return (
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-        <Text style={{ color: "#fff", fontSize: 22, fontWeight: "700", marginBottom: 8, textAlign: "left" }}>
+        <Text style={{ color: "#fff", fontSize: 22, fontWeight: "900", marginBottom: 8, textAlign: "left" }}>
           Calendário de Recebíveis — SP (D+15 útil) • {MONTHS[calMonth - 1]} / {calYear}
         </Text>
 
@@ -2313,13 +2248,25 @@ export default function App() {
         </View>
 
         <View style={{ flexDirection: "row", gap: 12, marginTop: 12, flexWrap: "wrap" }}>
-          <Card title="Vendi (Face)" value={centsToMoneyStr(receivablesTotals.soldFaceCents)} />
-          <Card title="Vou receber" value={centsToMoneyStr(receivablesTotals.receiveCents)} />
+          <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+            <Text style={{ color: UI.textMuted, fontSize: 12 }}>Vendi (Face)</Text>
+            <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 4 }}>{centsToMoneyStr(receivablesTotals.soldFaceCents)}</Text>
+          </View>
+          <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+            <Text style={{ color: UI.textMuted, fontSize: 12 }}>Vou receber</Text>
+            <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 4 }}>{centsToMoneyStr(receivablesTotals.receiveCents)}</Text>
+          </View>
         </View>
 
         <View style={{ flexDirection: "row", gap: 12, marginTop: 12, flexWrap: "wrap" }}>
-          <Card title="Transferido ao cliente" value={centsToMoneyStr(receivablesTotals.transferClientCents)} />
-          <Card title="Lucro" value={centsToMoneyStr(receivablesTotals.profitCents)} />
+          <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+            <Text style={{ color: UI.textMuted, fontSize: 12 }}>Transferido ao cliente</Text>
+            <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 4 }}>{centsToMoneyStr(receivablesTotals.transferClientCents)}</Text>
+          </View>
+          <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+            <Text style={{ color: UI.textMuted, fontSize: 12 }}>Lucro</Text>
+            <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 4 }}>{centsToMoneyStr(receivablesTotals.profitCents)}</Text>
+          </View>
         </View>
 
         {receivablesGroups.length === 0 ? (
@@ -2329,17 +2276,8 @@ export default function App() {
         ) : (
           receivablesGroups.map((grp) => (
             <View key={grp.dateLabel} style={{ marginTop: 16 }}>
-              <View
-                style={{
-                  paddingVertical: 8,
-                  paddingHorizontal: 10,
-                  borderRadius: 12,
-                  backgroundColor: UI.bg2,
-                  borderWidth: 1,
-                  borderColor: UI.border,
-                }}
-              >
-                <Text style={{ color: "#fff", fontWeight: "800", textAlign: "left" }}>{grp.dateLabel}</Text>
+              <View style={{ paddingVertical: 8, paddingHorizontal: 10, borderRadius: 12, backgroundColor: UI.bg2, borderWidth: 1, borderColor: UI.border }}>
+                <Text style={{ color: "#fff", fontWeight: "900", textAlign: "left" }}>{grp.dateLabel}</Text>
                 <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 2, textAlign: "left" }}>
                   {grp.items.length} item(ns)
                 </Text>
@@ -2348,20 +2286,9 @@ export default function App() {
               {grp.items.map((r) => {
                 const saleDate = new Date(r.dateISO);
                 const dueDate = new Date(r.dueDateISO);
-
                 return (
-                  <View
-                    key={r.id}
-                    style={{
-                      marginTop: 10,
-                      backgroundColor: UI.panel,
-                      borderWidth: 1,
-                      borderColor: UI.border,
-                      borderRadius: 12,
-                      padding: 12,
-                    }}
-                  >
-                    <Text style={{ color: UI.text, fontWeight: "800", textAlign: "left" }}>
+                  <View key={r.id} style={{ marginTop: 10, backgroundColor: UI.panel, borderWidth: 1, borderColor: UI.border, borderRadius: 12, padding: 12 }}>
+                    <Text style={{ color: UI.text, fontWeight: "900", textAlign: "left" }}>
                       {(r.clientName ? r.clientName + " • " : "") + providerName(r.providerId)}
                     </Text>
 
@@ -2371,19 +2298,26 @@ export default function App() {
                     </Text>
 
                     <View style={{ flexDirection: "row", gap: 12, marginTop: 10, flexWrap: "wrap" }}>
-                      <Card title="Vendi (Face)" value={centsToMoneyStr(r.faceCents)} />
-                      <Card title="Vou receber" value={centsToMoneyStr(r.receiveCents)} />
+                      <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.bg2, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+                        <Text style={{ color: UI.textMuted, fontSize: 12 }}>Vendi (Face)</Text>
+                        <Text style={{ color: "#fff", fontSize: 16, fontWeight: "900", marginTop: 4 }}>{centsToMoneyStr(r.faceCents)}</Text>
+                      </View>
+                      <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.bg2, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+                        <Text style={{ color: UI.textMuted, fontSize: 12 }}>Vou receber</Text>
+                        <Text style={{ color: "#fff", fontSize: 16, fontWeight: "900", marginTop: 4 }}>{centsToMoneyStr(r.receiveCents)}</Text>
+                      </View>
                     </View>
 
                     <View style={{ flexDirection: "row", gap: 12, marginTop: 10, flexWrap: "wrap" }}>
-                      <Card title="Transferido ao cliente" value={centsToMoneyStr(r.transferClientCents)} />
-                      <Card title="Lucro" value={centsToMoneyStr(r.profitCents)} />
+                      <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.bg2, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+                        <Text style={{ color: UI.textMuted, fontSize: 12 }}>Transferido ao cliente</Text>
+                        <Text style={{ color: "#fff", fontSize: 16, fontWeight: "900", marginTop: 4 }}>{centsToMoneyStr(r.transferClientCents)}</Text>
+                      </View>
+                      <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.bg2, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+                        <Text style={{ color: UI.textMuted, fontSize: 12 }}>Lucro</Text>
+                        <Text style={{ color: "#fff", fontSize: 16, fontWeight: "900", marginTop: 4 }}>{centsToMoneyStr(r.profitCents)}</Text>
+                      </View>
                     </View>
-
-                    <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 8, textAlign: "left" }}>
-                      % venda: {((r.salePct || 0) * 100).toFixed(2)}% • retenção: {(providerRetention(r.providerId) * 100).toFixed(4)}%
-                      {r.paid ? " • (Venda marcada como paga)" : ""}
-                    </Text>
                   </View>
                 );
               })}
@@ -2394,7 +2328,9 @@ export default function App() {
     );
   }
 
-  /** ===== Se ainda não checou auth ===== */
+  /** =========================
+   *  AUTH CHECK
+   *  ========================= */
   if (!authChecked) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: UI.bg, justifyContent: "center", alignItems: "center" }}>
@@ -2402,55 +2338,36 @@ export default function App() {
       </SafeAreaView>
     );
   }
-
-  /** ===== Se não logado: Auth ===== */
-  if (!user) {
-    return <AuthScreen onLogged={() => {}} />;
-  }
+  if (!user) return <AuthScreen onLogged={() => {}} />;
 
   const TABS = [
     { key: "cadastro", label: "Vendas\n(Cadastrar)" },
     { key: "resumo", label: "Resumo" },
-    { key: "cal_recebiveis", label: "Calendário\nRecebíveis" },
+    { key: "cal", label: "Calendário\nRecebíveis" },
     { key: "vendas", label: "Vendas &\nExportar" },
     { key: "clientes", label: "Clientes" },
   ];
 
-  /** ===== UI principal (logado) ===== */
+  /** =========================
+   *  MAIN UI
+   *  ========================= */
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: UI.bg }}>
       <Toast visible={toast.visible} message={toast.message} type={toast.type} />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         {/* Top bar */}
-        <View
-          style={{
-            paddingHorizontal: 12,
-            paddingVertical: 10,
-            borderBottomWidth: 1,
-            borderBottomColor: UI.border,
-            backgroundColor: UI.panelAlt,
-            gap: 10,
-          }}
-        >
+        <View style={{ paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: UI.border, backgroundColor: UI.panelAlt, gap: 10 }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-            {/* Hamburger */}
             <TouchableOpacity
               onPress={() => setMenuOpen(true)}
-              style={{
-                paddingVertical: 6,
-                paddingHorizontal: 10,
-                backgroundColor: UI.bg2,
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: UI.border,
-              }}
+              style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.bg2, borderRadius: 10, borderWidth: 1, borderColor: UI.border }}
             >
               <Text style={{ color: UI.text, fontWeight: "900" }}>☰</Text>
             </TouchableOpacity>
 
             <View style={{ flex: 1 }}>
-              <Text style={{ color: UI.text, fontWeight: "800", textAlign: "left" }}>VR Vendas</Text>
+              <Text style={{ color: UI.text, fontWeight: "900", textAlign: "left" }}>VR Vendas</Text>
               <Text style={{ color: UI.textDim, fontSize: 12, textAlign: "left" }}>
                 {user.email || "—"} • {role === "admin" ? "ADMIN" : "USER"} • {syncState.toUpperCase()}
               </Text>
@@ -2463,107 +2380,76 @@ export default function App() {
                   loadClientsFromSupabase();
                   showToast("Atualizando...", "info", 1200);
                 }}
-                style={{
-                  paddingVertical: 6,
-                  paddingHorizontal: 10,
-                  backgroundColor: UI.bg2,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: UI.border,
-                }}
+                style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.bg2, borderRadius: 10, borderWidth: 1, borderColor: UI.border }}
               >
-                <Text style={{ color: UI.text, fontWeight: "800", textAlign: "center" }}>Atualizar</Text>
+                <Text style={{ color: UI.text, fontWeight: "900", textAlign: "center" }}>Atualizar</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={handleLogout}
-                style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.danger, borderRadius: 10 }}
-              >
-                <Text style={{ color: "#fff", fontWeight: "800", textAlign: "center" }}>Sair</Text>
+              <TouchableOpacity onPress={handleLogout} style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.danger, borderRadius: 10 }}>
+                <Text style={{ color: "#fff", fontWeight: "900", textAlign: "center" }}>Sair</Text>
               </TouchableOpacity>
             </View>
           </View>
 
-          {/* Contador de pendentes */}
-          <View
-            style={{
-              backgroundColor: "#2a1405",
-              borderWidth: 1,
-              borderColor: UI.warning,
-              borderRadius: 12,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 10,
-            }}
-          >
-            <Text style={{ color: "#fde68a", fontWeight: "800", textAlign: "left", flex: 1 }}>
-              Pendentes: {pendingSalesCount} venda(s)
-            </Text>
-            <Text style={{ color: "#fff", fontWeight: "800", textAlign: "right" }}>
-              {centsToMoneyStr(pendingSalesAmountCents)}
-            </Text>
-          </View>
+          {/* Pending banner coherent with Vendas&Exportar */}
+          {(pendingInSelectedMonth.length > 0 || pendingOtherCount > 0) && (
+            <View style={{ backgroundColor: "#2a1405", borderWidth: 1, borderColor: UI.warning, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8 }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                <Text style={{ color: "#fde68a", fontWeight: "900", textAlign: "left", flex: 1 }}>
+                  Pendentes em {MONTHS[month - 1]}/{year}: {pendingInSelectedMonth.length}
+                </Text>
+                <Text style={{ color: "#fff", fontWeight: "900", textAlign: "right" }}>
+                  {centsToMoneyStr(pendingInSelectedAmountCents)}
+                </Text>
+              </View>
+
+              {pendingOtherCount > 0 && (
+                <View style={{ marginTop: 6, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                  <Text style={{ color: UI.textMuted, flex: 1 }}>
+                    +{pendingOtherCount} pendente(s) em outros meses
+                  </Text>
+                  <TouchableOpacity
+                    onPress={goToPending}
+                    style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.bg2, borderRadius: 10, borderWidth: 1, borderColor: UI.border }}
+                  >
+                    <Text style={{ color: UI.text, fontWeight: "900" }}>Ver</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
         </View>
 
         {/* Tabs */}
-        <View
-          style={{
-            flexDirection: "row",
-            padding: 8,
-            gap: 8,
-            backgroundColor: UI.panelAlt,
-            borderBottomWidth: 1,
-            borderBottomColor: UI.border,
-          }}
-        >
+        <View style={{ flexDirection: "row", padding: 8, gap: 8, backgroundColor: UI.panelAlt, borderBottomWidth: 1, borderBottomColor: UI.border }}>
           {TABS.map((t) => (
             <TouchableOpacity
               key={t.key}
               onPress={() => setTab(t.key)}
-              style={{
-                flex: 1,
-                paddingVertical: 10,
-                borderRadius: 10,
-                alignItems: "center",
-                backgroundColor: tab === t.key ? "#1e293b" : UI.bg2,
-                borderWidth: 1,
-                borderColor: UI.border,
-              }}
+              style={{ flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: "center", backgroundColor: tab === t.key ? "#1e293b" : UI.bg2, borderWidth: 1, borderColor: UI.border }}
             >
-              <Text
-                style={{
-                  color: UI.text,
-                  fontWeight: tab === t.key ? "800" : "600",
-                  textAlign: "center",
-                  fontSize: 11,
-                }}
-              >
+              <Text style={{ color: UI.text, fontWeight: tab === t.key ? "900" : "700", textAlign: "center", fontSize: 11 }}>
                 {t.label}
               </Text>
             </TouchableOpacity>
           ))}
         </View>
 
-        {/* Conteúdo */}
+        {/* Content */}
         {tab === "cadastro" ? (
-          <ScrollView contentContainerStyle={{ padding: 16 }}>
-            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "700", marginBottom: 8, textAlign: "left" }}>
+          <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "900", marginBottom: 8, textAlign: "left" }}>
               Cadastrar venda
             </Text>
 
             <Select label="Cliente" value={clientId} onChange={(v) => setClientId(String(v))} options={clientsOptions} />
+
             <View style={{ marginTop: 10 }}>
               <Select
                 label="Provedor"
                 value={providerId}
                 onChange={(v) => setProviderId(String(v))}
-                options={PROVIDERS.map((p) => ({
-                  label: `${p.name} (${(p.retentionPct * 100).toFixed(4)}% ret.)`,
-                  value: p.id,
-                }))}
+                options={PROVIDERS.map((p) => ({ label: `${p.name} (${(p.retentionPct * 100).toFixed(4)}% ret.)`, value: p.id }))}
               />
             </View>
 
@@ -2571,18 +2457,9 @@ export default function App() {
             <MoneyInput label="VR (R$)" valueCents={vrCents} onChangeCents={setVrCents} />
             <MoneyInput label="Valor (Face) — fallback" valueCents={faceCents} onChangeCents={setFaceCents} />
 
-            <LabeledInput
-              label="% de venda"
-              value={salePctStr}
-              onChangeText={setSalePctStr}
-              keyboardType={kb("numeric")}
-              placeholder="ex.: 15"
-              right="%"
-            />
+            <LabeledInput label="% de venda" value={salePctStr} onChangeText={setSalePctStr} keyboardType={kb("numeric")} placeholder="ex.: 15" />
 
-            <Text style={{ color: UI.textMuted, marginTop: 12, marginBottom: 6, textAlign: "left" }}>
-              Data e hora da venda
-            </Text>
+            <Text style={{ color: UI.textMuted, marginTop: 12, marginBottom: 6, textAlign: "left" }}>Data e hora da venda</Text>
             <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
               <Select label="Dia" value={selDay} onChange={(v) => setSelDay(Number(v))} options={dayOptions} style={{ minWidth: 110 }} />
               <Select label="Mês" value={selMonth} onChange={(v) => setSelMonth(Number(v))} options={monthOptions} style={{ minWidth: 140 }} />
@@ -2593,7 +2470,7 @@ export default function App() {
 
             <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8 }}>
               <Switch value={useNowTime} onValueChange={setUseNowTime} />
-              <Text style={{ color: UI.text, marginLeft: 8, fontWeight: "600", textAlign: "left" }}>
+              <Text style={{ color: UI.text, marginLeft: 8, fontWeight: "800", textAlign: "left" }}>
                 Usar hora atual automaticamente
               </Text>
             </View>
@@ -2604,28 +2481,21 @@ export default function App() {
           </ScrollView>
         ) : tab === "resumo" ? (
           <ResumoTab />
-        ) : tab === "cal_recebiveis" ? (
+        ) : tab === "cal" ? (
           <CalendarioRecebiveisTab />
         ) : tab === "vendas" ? (
           <VendasTab />
         ) : (
-          <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="always">
-            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "700", marginBottom: 8, textAlign: "left" }}>
-              Clientes (Supabase + Async)
+          <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="always">
+            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "900", marginBottom: 8, textAlign: "left" }}>
+              Clientes
             </Text>
 
             <View style={{ flexDirection: "row", gap: 12 }}>
               <SecondaryButton title="Sincronizar agora" onPress={forceSyncClients} />
             </View>
 
-            <LabeledInput
-              label="Nome completo"
-              value={cliName}
-              onChangeText={setCliName}
-              placeholder="ex.: Maria Silva"
-              keyboardType={kb()}
-              autoCapitalize="words"
-            />
+            <LabeledInput label="Nome completo" value={cliName} onChangeText={setCliName} placeholder="ex.: Maria Silva" autoCapitalize="words" />
             <PhoneInput label="Telefone" value={cliPhone} onChange={setCliPhone} />
             <CpfInput label="CPF" value={cliCpf} onChange={setCliCpf} />
 
@@ -2655,7 +2525,7 @@ export default function App() {
               <PrimaryButton title="Adicionar cliente" onPress={handleAddClient} />
             </View>
 
-            <Text style={{ color: "#fff", fontSize: 18, fontWeight: "700", marginTop: 20, textAlign: "left" }}>
+            <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 20, textAlign: "left" }}>
               Lista de clientes
             </Text>
 
@@ -2664,7 +2534,6 @@ export default function App() {
               value={clientSearch}
               onChangeText={setClientSearch}
               placeholder="Buscar por nome, telefone, CPF, PIX..."
-              keyboardType={kb()}
             />
 
             <View style={{ marginTop: 10 }}>
@@ -2683,19 +2552,8 @@ export default function App() {
             </View>
 
             {sortedFilteredClients.map((c) => (
-              <View
-                key={c.id}
-                style={{
-                  marginTop: 10,
-                  backgroundColor: UI.panel,
-                  padding: 12,
-                  borderRadius: 12,
-                  borderColor: UI.border,
-                  borderWidth: 1,
-                }}
-              >
-                <Text style={{ color: UI.text, fontWeight: "700", textAlign: "left" }}>{c.name}</Text>
-
+              <View key={c.id} style={{ marginTop: 10, backgroundColor: UI.panel, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+                <Text style={{ color: UI.text, fontWeight: "900", textAlign: "left" }}>{c.name}</Text>
                 <Text style={{ color: UI.textMuted, textAlign: "left" }}>
                   {providerName(c.defaultProviderId)} • Tel: {c.phone || "—"} • CPF: {c.cpf || "—"}
                 </Text>
@@ -2704,8 +2562,14 @@ export default function App() {
                 </Text>
 
                 <View style={{ flexDirection: "row", gap: 12, marginTop: 8, flexWrap: "wrap" }}>
-                  <Card title="Total vendido" value={centsToMoneyStr(c.totalSoldCents)} />
-                  <Card title="A pagar (total)" value={centsToMoneyStr(c.toPayCents)} />
+                  <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.bg2, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+                    <Text style={{ color: UI.textMuted, fontSize: 12 }}>Total vendido</Text>
+                    <Text style={{ color: "#fff", fontSize: 16, fontWeight: "900", marginTop: 4 }}>{centsToMoneyStr(c.totalSoldCents)}</Text>
+                  </View>
+                  <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.bg2, padding: 12, borderRadius: 12, borderColor: UI.border, borderWidth: 1 }}>
+                    <Text style={{ color: UI.textMuted, fontSize: 12 }}>A pagar (total)</Text>
+                    <Text style={{ color: "#fff", fontSize: 16, fontWeight: "900", marginTop: 4 }}>{centsToMoneyStr(c.toPayCents)}</Text>
+                  </View>
                 </View>
 
                 <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
@@ -2717,311 +2581,272 @@ export default function App() {
           </ScrollView>
         )}
 
-        {/* MENU HAMBURGER */}
+        {/* MENU MODAL (compact) */}
         <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
           <Pressable
             onPress={() => setMenuOpen(false)}
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)", padding: 18, justifyContent: "center" }}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)", padding: 16, justifyContent: "center", alignItems: "center" }}
           >
-            <Pressable
-              onPress={() => {}}
-              style={{
-                backgroundColor: UI.panelAlt,
-                borderWidth: 1,
-                borderColor: UI.borderSoft,
-                borderRadius: 16,
-                padding: 12,
-              }}
-            >
-              <Text style={{ color: "#fff", fontWeight: "900", fontSize: 16, marginBottom: 8, textAlign: "left" }}>
-                Menu
-              </Text>
+            <Pressable onPress={() => {}} style={{ width: "100%", alignItems: "center" }}>
+              <ModalCard>
+                <Text style={{ color: "#fff", fontWeight: "900", fontSize: 16, marginBottom: 10, textAlign: "left" }}>
+                  Menu
+                </Text>
 
-              {TABS.map((t) => (
-                <TouchableOpacity
-                  key={t.key}
-                  onPress={() => {
-                    setTab(t.key);
-                    setMenuOpen(false);
-                  }}
-                  style={{
-                    paddingVertical: 12,
-                    paddingHorizontal: 12,
-                    borderRadius: 12,
-                    backgroundColor: tab === t.key ? "#1e293b" : "transparent",
-                    borderWidth: 1,
-                    borderColor: tab === t.key ? UI.border : "transparent",
-                    marginBottom: 8,
-                  }}
-                >
-                  <Text style={{ color: UI.text, fontWeight: "800", textAlign: "left" }}>
-                    {t.label.replace("\n", " ")}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+                {TABS.map((t) => (
+                  <TouchableOpacity
+                    key={t.key}
+                    onPress={() => {
+                      setTab(t.key);
+                      setMenuOpen(false);
+                    }}
+                    style={{
+                      paddingVertical: 12,
+                      paddingHorizontal: 12,
+                      borderRadius: 12,
+                      backgroundColor: tab === t.key ? "#1e293b" : "transparent",
+                      borderWidth: 1,
+                      borderColor: tab === t.key ? UI.border : "transparent",
+                      marginBottom: 8,
+                    }}
+                  >
+                    <Text style={{ color: UI.text, fontWeight: "900", textAlign: "left" }}>{t.label.replace("\n", " ")}</Text>
+                  </TouchableOpacity>
+                ))}
 
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
-                <SecondaryButton title="Fechar" onPress={() => setMenuOpen(false)} />
-              </View>
+                <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 6 }}>
+                  <CompactBtn title="Fechar" variant="secondary" onPress={() => setMenuOpen(false)} />
+                </View>
+              </ModalCard>
             </Pressable>
           </Pressable>
         </Modal>
 
-        {/* Modal Editar Venda */}
+        {/* EDIT SALE MODAL (compact) */}
         <Modal visible={!!editSale} transparent animationType="fade" onRequestClose={() => setEditSale(null)}>
           <Pressable
             onPress={() => setEditSale(null)}
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)", padding: 16, justifyContent: "center", alignItems: "center" }}
           >
-            <Pressable
-              onPress={() => {}}
-              style={{ backgroundColor: UI.panelAlt, borderWidth: 1, borderColor: UI.borderSoft, borderRadius: 16, padding: 16 }}
-            >
-              <Text style={{ color: UI.text, fontWeight: "800", fontSize: 16, marginBottom: 8, textAlign: "left" }}>
-                Editar venda
-              </Text>
+            <Pressable onPress={() => {}} style={{ width: "100%", alignItems: "center" }}>
+              <ModalCard style={{ maxHeight: "85%" }}>
+                <ScrollView>
+                  <Text style={{ color: UI.text, fontWeight: "900", fontSize: 16, textAlign: "left" }}>
+                    Editar venda
+                  </Text>
 
-              {editSale && (
-                <>
-                  <MoneyInput
-                    label="VA (R$)"
-                    valueCents={editSale.vaCents || 0}
-                    onChangeCents={(c) => setEditSale({ ...editSale, vaCents: c })}
-                  />
-                  <MoneyInput
-                    label="VR (R$)"
-                    valueCents={editSale.vrCents || 0}
-                    onChangeCents={(c) => setEditSale({ ...editSale, vrCents: c })}
-                  />
-                  <MoneyInput
-                    label="Valor (Face) — fallback"
-                    valueCents={editSale.faceCents || 0}
-                    onChangeCents={(c) => setEditSale({ ...editSale, faceCents: c })}
-                  />
-
-                  <View style={{ marginTop: 10 }}>
-                    <Select
-                      label="Provedor"
-                      value={editSale.providerId}
-                      onChange={(v) => setEditSale({ ...editSale, providerId: String(v) })}
-                      options={PROVIDERS.map((p) => ({ label: p.name, value: p.id }))}
-                    />
-                  </View>
-
-                  <View style={{ marginTop: 10 }}>
-                    <Text style={{ color: UI.textMuted, marginBottom: 6, textAlign: "left" }}>% de venda</Text>
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        backgroundColor: UI.panel,
-                        borderWidth: 1,
-                        borderColor: UI.border,
-                        borderRadius: 10,
-                        paddingHorizontal: 10,
-                      }}
-                    >
-                      <TextInput
-                        value={String(Math.round(((editSale.salePct || 0) * 10000) / 100))}
-                        onChangeText={(t) => setEditSale({ ...editSale, salePct: pctStrToFloat(t) })}
-                        placeholder="ex.: 15"
-                        placeholderTextColor="#5f6f86"
-                        keyboardType={kb("numeric")}
-                        onKeyPress={(e) => e.stopPropagation?.()}
-                        style={{ color: "#fff", flex: 1, paddingVertical: 10, textAlign: "left" }}
+                  {editSale && (
+                    <>
+                      <MoneyInput
+                        label="VA (R$)"
+                        valueCents={editSale.vaCents || 0}
+                        onChangeCents={(c) => setEditSale({ ...editSale, vaCents: c })}
                       />
-                      <Text style={{ color: UI.textMuted }}>%</Text>
-                    </View>
-                  </View>
+                      <MoneyInput
+                        label="VR (R$)"
+                        valueCents={editSale.vrCents || 0}
+                        onChangeCents={(c) => setEditSale({ ...editSale, vrCents: c })}
+                      />
+                      <MoneyInput
+                        label="Valor (Face) — fallback"
+                        valueCents={editSale.faceCents || 0}
+                        onChangeCents={(c) => setEditSale({ ...editSale, faceCents: c })}
+                      />
 
-                  <View style={{ marginTop: 12, flexDirection: "row", gap: 10 }}>
-                    <PrimaryButton title="Salvar" onPress={saveEdit} />
-                    <SecondaryButton title="Cancelar" onPress={() => setEditSale(null)} />
-                  </View>
-                </>
-              )}
+                      <Select
+                        label="Provedor"
+                        value={editSale.providerId}
+                        onChange={(v) => setEditSale({ ...editSale, providerId: String(v) })}
+                        options={PROVIDERS.map((p) => ({ label: p.name, value: p.id }))}
+                      />
+
+                      <View style={{ marginTop: 10 }}>
+                        <Text style={{ color: UI.textMuted, marginBottom: 6, textAlign: "left" }}>% de venda</Text>
+                        <View style={{ backgroundColor: UI.panel, borderWidth: 1, borderColor: UI.border, borderRadius: 10, paddingHorizontal: 10 }}>
+                          <TextInput
+                            value={String(Math.round(((editSale.salePct || 0) * 10000) / 100))}
+                            onChangeText={(t) => setEditSale({ ...editSale, salePct: pctStrToFloat(t) })}
+                            placeholder="ex.: 15"
+                            placeholderTextColor="#5f6f86"
+                            keyboardType={kb("numeric")}
+                            onKeyPress={(e) => e.stopPropagation?.()}
+                            style={{ color: "#fff", paddingVertical: 10, textAlign: "left" }}
+                          />
+                        </View>
+                      </View>
+
+                      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
+                        <CompactBtn title="Cancelar" variant="secondary" onPress={() => setEditSale(null)} />
+                        <CompactBtn title="Salvar" variant="primary" onPress={saveEdit} />
+                      </View>
+                    </>
+                  )}
+                </ScrollView>
+              </ModalCard>
             </Pressable>
           </Pressable>
         </Modal>
 
-        {/* Modal Marcar Pago */}
+        {/* MARK PAID MODAL (compact) */}
         <Modal visible={!!markPaidSale} transparent animationType="fade" onRequestClose={() => setMarkPaidSale(null)}>
           <Pressable
             onPress={() => setMarkPaidSale(null)}
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)", padding: 16, justifyContent: "center", alignItems: "center" }}
           >
-            <Pressable
-              onPress={() => {}}
-              style={{ backgroundColor: UI.panelAlt, borderWidth: 1, borderColor: UI.borderSoft, borderRadius: 16, padding: 16 }}
-            >
-              <Text style={{ color: UI.text, fontWeight: "800", fontSize: 16, marginBottom: 8, textAlign: "left" }}>
-                Marcar pagamento ao cliente
-              </Text>
-
-              <MoneyInput label="Valor pago" valueCents={paidAmountCents || 0} onChangeCents={setPaidAmountCents} />
-
-              <Select
-                label="Método"
-                value={paidMethod}
-                onChange={(v) => setPaidMethod(String(v))}
-                options={[
-                  { label: "PIX", value: "pix" },
-                  { label: "Dinheiro", value: "dinheiro" },
-                  { label: "TED/DOC", value: "ted" },
-                ]}
-              />
-
-              <View style={{ marginTop: 10 }}>
-                <Text style={{ color: UI.textMuted, marginBottom: 6, textAlign: "left" }}>Observações</Text>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    backgroundColor: UI.panel,
-                    borderWidth: 1,
-                    borderColor: UI.border,
-                    borderRadius: 10,
-                    paddingHorizontal: 10,
-                  }}
-                >
-                  <TextInput
-                    value={paidNotes}
-                    onChangeText={setPaidNotes}
-                    placeholder="ex.: comprovante enviado"
-                    placeholderTextColor="#5f6f86"
-                    keyboardType={kb()}
-                    onKeyPress={(e) => e.stopPropagation?.()}
-                    style={{ color: "#fff", flex: 1, paddingVertical: 10, textAlign: "left" }}
-                  />
-                </View>
-              </View>
-
-              <View style={{ marginTop: 12, flexDirection: "row", gap: 10 }}>
-                <PrimaryButton title="Confirmar" onPress={confirmPaid} />
-                <SecondaryButton title="Cancelar" onPress={() => setMarkPaidSale(null)} />
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
-
-        {/* Modal Confirmar Exclusão Venda */}
-        <Modal visible={!!confirmDeleteSale} transparent animationType="fade" onRequestClose={cancelDeleteSale}>
-          <Pressable
-            onPress={cancelDeleteSale}
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
-          >
-            <Pressable
-              onPress={() => {}}
-              style={{ backgroundColor: UI.panelAlt, borderWidth: 1, borderColor: UI.borderSoft, borderRadius: 16, padding: 16 }}
-            >
-              <Text style={{ color: UI.text, fontWeight: "800", fontSize: 16, textAlign: "left" }}>Excluir venda</Text>
-              <Text style={{ color: UI.textMuted, marginTop: 8, textAlign: "left" }}>
-                Tem certeza que deseja excluir esta venda?
-              </Text>
-
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
-                <SecondaryButton title="Cancelar" onPress={cancelDeleteSale} />
-                <DangerButton title="Excluir" onPress={doDeleteSaleConfirmed} />
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
-
-        {/* Modal Confirmar Exclusão Cliente */}
-        <Modal visible={!!confirmDeleteClient} transparent animationType="fade" onRequestClose={cancelDeleteClient}>
-          <Pressable
-            onPress={cancelDeleteClient}
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
-          >
-            <Pressable
-              onPress={() => {}}
-              style={{ backgroundColor: UI.panelAlt, borderWidth: 1, borderColor: UI.borderSoft, borderRadius: 16, padding: 16 }}
-            >
-              <Text style={{ color: UI.text, fontWeight: "800", fontSize: 16, textAlign: "left" }}>Excluir cliente</Text>
-
-              <Text style={{ color: UI.textMuted, marginTop: 8, textAlign: "left" }}>
-                Tem certeza que deseja excluir{" "}
-                <Text style={{ color: UI.text, fontWeight: "700" }}>{confirmDeleteClient?.name}</Text>?
-              </Text>
-
-              <View style={{ marginTop: 10, backgroundColor: UI.panel, borderWidth: 1, borderColor: UI.border, borderRadius: 10, padding: 10 }}>
-                <Text style={{ color: UI.text, fontWeight: "700", textAlign: "left" }}>
-                  Vendas vinculadas: {confirmDeleteClientLinkedSalesCount}
-                </Text>
-                <Text style={{ color: UI.textMuted, marginTop: 4, textAlign: "left" }}>
-                  As vendas no Supabase não serão apagadas. Apenas o cadastro do cliente será removido.
-                </Text>
-              </View>
-
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
-                <SecondaryButton title="Cancelar" onPress={cancelDeleteClient} />
-                <DangerButton title="Excluir" onPress={doDeleteClient} />
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
-
-        {/* Modal Editar Cliente */}
-        <Modal visible={!!editClient} transparent animationType="fade" onRequestClose={cancelEditClient}>
-          <Pressable
-            onPress={cancelEditClient}
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}
-          >
-            <Pressable
-              onPress={() => {}}
-              style={{
-                backgroundColor: UI.panelAlt,
-                borderWidth: 1,
-                borderColor: UI.borderSoft,
-                borderRadius: 16,
-                padding: 16,
-                maxHeight: "85%",
-              }}
-            >
-              <ScrollView>
-                <Text style={{ color: UI.text, fontWeight: "800", fontSize: 16, marginBottom: 8, textAlign: "left" }}>
-                  Editar cliente
+            <Pressable onPress={() => {}} style={{ width: "100%", alignItems: "center" }}>
+              <ModalCard style={{ maxHeight: "85%" }}>
+                <Text style={{ color: UI.text, fontWeight: "900", fontSize: 16, textAlign: "left" }}>
+                  Marcar pagamento ao cliente
                 </Text>
 
-                <LabeledInput
-                  label="Nome completo"
-                  value={editCliName}
-                  onChangeText={setEditCliName}
-                  placeholder="ex.: Maria Silva"
-                  keyboardType={kb()}
-                  autoCapitalize="words"
-                />
-
-                <PhoneInput label="Telefone" value={editCliPhone} onChange={setEditCliPhone} />
-                <CpfInput label="CPF" value={editCliCpf} onChange={setEditCliCpf} />
+                <MoneyInput label="Valor pago" valueCents={paidAmountCents || 0} onChangeCents={setPaidAmountCents} />
 
                 <Select
-                  label="Tipo de chave PIX"
-                  value={editCliPixType}
-                  onChange={(v) => setEditCliPixType(String(v))}
+                  label="Método"
+                  value={paidMethod}
+                  onChange={(v) => setPaidMethod(String(v))}
                   options={[
-                    { label: "CPF", value: "cpf" },
-                    { label: "CNPJ", value: "cnpj" },
-                    { label: "Telefone", value: "phone" },
-                    { label: "E-mail", value: "email" },
-                    { label: "Chave aleatória", value: "random" },
+                    { label: "PIX", value: "pix" },
+                    { label: "Dinheiro", value: "dinheiro" },
+                    { label: "TED/DOC", value: "ted" },
                   ]}
                 />
 
-                <PixKeyInput label="Chave PIX" pixType={editCliPixType} value={editCliPixKey} onChange={setEditCliPixKey} />
-
-                <Select
-                  label="Provedor padrão"
-                  value={editCliProviderId}
-                  onChange={(v) => setEditCliProviderId(String(v))}
-                  options={PROVIDERS.map((p) => ({ label: p.name, value: p.id }))}
-                />
-
-                <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
-                  <PrimaryButton title="Salvar" onPress={saveEditClient} />
-                  <SecondaryButton title="Cancelar" onPress={cancelEditClient} />
+                <View style={{ marginTop: 10 }}>
+                  <Text style={{ color: UI.textMuted, marginBottom: 6, textAlign: "left" }}>Observações</Text>
+                  <View style={{ backgroundColor: UI.panel, borderWidth: 1, borderColor: UI.border, borderRadius: 10, paddingHorizontal: 10 }}>
+                    <TextInput
+                      value={paidNotes}
+                      onChangeText={setPaidNotes}
+                      placeholder="ex.: comprovante enviado"
+                      placeholderTextColor="#5f6f86"
+                      onKeyPress={(e) => e.stopPropagation?.()}
+                      style={{ color: "#fff", paddingVertical: 10, textAlign: "left" }}
+                    />
+                  </View>
                 </View>
-              </ScrollView>
+
+                <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
+                  <CompactBtn title="Cancelar" variant="secondary" onPress={() => setMarkPaidSale(null)} />
+                  <CompactBtn title="Confirmar" variant="primary" onPress={confirmPaid} />
+                </View>
+              </ModalCard>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* DELETE SALE MODAL (compact) */}
+        <Modal visible={!!confirmDeleteSale} transparent animationType="fade" onRequestClose={cancelDeleteSale}>
+          <Pressable
+            onPress={cancelDeleteSale}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)", padding: 16, justifyContent: "center", alignItems: "center" }}
+          >
+            <Pressable onPress={() => {}} style={{ width: "100%", alignItems: "center" }}>
+              <ModalCard>
+                <Text style={{ color: UI.text, fontWeight: "900", fontSize: 16, textAlign: "left" }}>
+                  Excluir venda
+                </Text>
+
+                <Text style={{ color: UI.textMuted, marginTop: 6, lineHeight: 18, textAlign: "left" }}>
+                  Tem certeza que deseja excluir esta venda?
+                </Text>
+
+                {!!confirmDeleteSale && (
+                  <Text style={{ color: UI.text, marginTop: 10, fontWeight: "900", textAlign: "left" }}>
+                    {(confirmDeleteSale.clientName ? confirmDeleteSale.clientName + " • " : "") +
+                      providerName(confirmDeleteSale.providerId)}
+                  </Text>
+                )}
+
+                <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
+                  <CompactBtn title="Cancelar" variant="secondary" onPress={cancelDeleteSale} />
+                  <CompactBtn title="Excluir" variant="danger" onPress={doDeleteSaleConfirmed} />
+                </View>
+              </ModalCard>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* DELETE CLIENT MODAL (compact) */}
+        <Modal visible={!!confirmDeleteClient} transparent animationType="fade" onRequestClose={cancelDeleteClient}>
+          <Pressable
+            onPress={cancelDeleteClient}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)", padding: 16, justifyContent: "center", alignItems: "center" }}
+          >
+            <Pressable onPress={() => {}} style={{ width: "100%", alignItems: "center" }}>
+              <ModalCard>
+                <Text style={{ color: UI.text, fontWeight: "900", fontSize: 16, textAlign: "left" }}>
+                  Excluir cliente
+                </Text>
+
+                <Text style={{ color: UI.textMuted, marginTop: 8, textAlign: "left" }}>
+                  Tem certeza que deseja excluir{" "}
+                  <Text style={{ color: UI.text, fontWeight: "900" }}>{confirmDeleteClient?.name}</Text>?
+                </Text>
+
+                <View style={{ marginTop: 10, backgroundColor: UI.panel, borderWidth: 1, borderColor: UI.border, borderRadius: 10, padding: 10 }}>
+                  <Text style={{ color: UI.text, fontWeight: "900", textAlign: "left" }}>
+                    Vendas vinculadas: {confirmDeleteClientLinkedSalesCount}
+                  </Text>
+                  <Text style={{ color: UI.textMuted, marginTop: 4, textAlign: "left" }}>
+                    As vendas no Supabase não serão apagadas. Apenas o cadastro do cliente será removido.
+                  </Text>
+                </View>
+
+                <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
+                  <CompactBtn title="Cancelar" variant="secondary" onPress={cancelDeleteClient} />
+                  <CompactBtn title="Excluir" variant="danger" onPress={doDeleteClient} />
+                </View>
+              </ModalCard>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* EDIT CLIENT MODAL (compact) */}
+        <Modal visible={!!editClient} transparent animationType="fade" onRequestClose={cancelEditClient}>
+          <Pressable
+            onPress={cancelEditClient}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)", padding: 16, justifyContent: "center", alignItems: "center" }}
+          >
+            <Pressable onPress={() => {}} style={{ width: "100%", alignItems: "center" }}>
+              <ModalCard style={{ maxHeight: "85%" }}>
+                <ScrollView>
+                  <Text style={{ color: UI.text, fontWeight: "900", fontSize: 16, textAlign: "left" }}>
+                    Editar cliente
+                  </Text>
+
+                  <LabeledInput label="Nome completo" value={editCliName} onChangeText={setEditCliName} placeholder="ex.: Maria Silva" autoCapitalize="words" />
+                  <PhoneInput label="Telefone" value={editCliPhone} onChange={setEditCliPhone} />
+                  <CpfInput label="CPF" value={editCliCpf} onChange={setEditCliCpf} />
+
+                  <Select
+                    label="Tipo de chave PIX"
+                    value={editCliPixType}
+                    onChange={(v) => setEditCliPixType(String(v))}
+                    options={[
+                      { label: "CPF", value: "cpf" },
+                      { label: "CNPJ", value: "cnpj" },
+                      { label: "Telefone", value: "phone" },
+                      { label: "E-mail", value: "email" },
+                      { label: "Chave aleatória", value: "random" },
+                    ]}
+                  />
+
+                  <PixKeyInput label="Chave PIX" pixType={editCliPixType} value={editCliPixKey} onChange={setEditCliPixKey} />
+
+                  <Select
+                    label="Provedor padrão"
+                    value={editCliProviderId}
+                    onChange={(v) => setEditCliProviderId(String(v))}
+                    options={PROVIDERS.map((p) => ({ label: p.name, value: p.id }))}
+                  />
+
+                  <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
+                    <CompactBtn title="Cancelar" variant="secondary" onPress={cancelEditClient} />
+                    <CompactBtn title="Salvar" variant="primary" onPress={saveEditClient} />
+                  </View>
+                </ScrollView>
+              </ModalCard>
             </Pressable>
           </Pressable>
         </Modal>
