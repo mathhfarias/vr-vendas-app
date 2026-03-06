@@ -105,11 +105,8 @@ const isWeekend = (d) => {
 };
 
 /** =========================
- *  Feriados BR (nacionais) + móveis (Páscoa/Carnaval/Corpus Christi)
- *  + espaço pra feriados locais
+ *  Feriados BR
  *  ========================= */
-
-/** Meeus/Jones/Butcher (Gregorian) */
 function easterSunday(year) {
   const a = year % 19;
   const b = Math.floor(year / 100);
@@ -123,62 +120,40 @@ function easterSunday(year) {
   const k = c % 4;
   const l = (32 + 2 * e + 2 * i - h - k) % 7;
   const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31); // 3=Mar, 4=Apr
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
   const day = ((h + l - 7 * m + 114) % 31) + 1;
   return new Date(year, month - 1, day, 0, 0, 0);
 }
 
-/**
- * Retorna Set com feriados (YYYY-MM-DD) para o ano.
- * - Inclui nacionais fixos
- * - Inclui móveis mais comuns: Carnaval (Seg+Ter), Sexta-feira Santa, Corpus Christi
- * Obs: Carnaval e Corpus Christi não são "feriados federais" em 100% dos lugares,
- * mas na prática muita operação considera. Se quiser, eu deixo um toggle depois.
- */
 function buildBrazilHolidaySet(year, extraLocal = []) {
   const set = new Set();
 
-  // Fixos (nacionais)
   const fixed = [
-    `${year}-01-01`, // Confraternização Universal
-    `${year}-04-21`, // Tiradentes
-    `${year}-05-01`, // Dia do Trabalho
-    `${year}-09-07`, // Independência
-    `${year}-10-12`, // Nossa Sra Aparecida
-    `${year}-11-02`, // Finados
-    `${year}-11-15`, // Proclamação da República
-    `${year}-12-25`, // Natal
+    `${year}-01-01`,
+    `${year}-04-21`,
+    `${year}-05-01`,
+    `${year}-09-07`,
+    `${year}-10-12`,
+    `${year}-11-02`,
+    `${year}-11-15`,
+    `${year}-12-25`,
   ];
   fixed.forEach((k) => set.add(k));
 
-  // Móveis por Páscoa
   const easter = easterSunday(year);
-
-  // Carnaval (terça: 47 dias antes do domingo de páscoa, segunda: 48)
   const carnivalTue = addDaysLocal(easter, -47);
   const carnivalMon = addDaysLocal(easter, -48);
-
-  // Sexta-feira Santa (2 dias antes)
   const goodFriday = addDaysLocal(easter, -2);
-
-  // Corpus Christi (60 dias depois)
   const corpusChristi = addDaysLocal(easter, 60);
 
   [carnivalMon, carnivalTue, goodFriday, corpusChristi].forEach((d) => set.add(dateKey(d)));
-
-  // Locais (você pode passar ["2026-03-25", ...] por exemplo)
   (extraLocal || []).forEach((k) => set.add(k));
 
   return set;
 }
 
-// cache por ano
 const holidayCache = new Map();
-/**
- * Ajuste aqui se você quiser adicionar feriados locais fixos/variáveis.
- * Exemplo: ["2026-01-25"] (Aniversário de SP) etc.
- */
-const LOCAL_HOLIDAYS = []; // <-- coloque aqui seus feriados locais (YYYY-MM-DD)
+const LOCAL_HOLIDAYS = [];
 
 function getHolidaySet(year) {
   const key = `${year}|${LOCAL_HOLIDAYS.join(",")}`;
@@ -196,7 +171,6 @@ function isHolidayBR(date) {
 
 function nextBusinessDay(date) {
   let d = startOfDay(new Date(date));
-  // vai avançando enquanto for sábado/domingo/feriado
   while (isWeekend(d) || isHolidayBR(d)) {
     d.setDate(d.getDate() + 1);
   }
@@ -216,7 +190,6 @@ function daysLeft(targetDate) {
   return Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
 }
 
-// UUID seguro
 const genId = () => {
   try {
     if (typeof crypto !== "undefined" && crypto?.randomUUID) return crypto.randomUUID();
@@ -606,7 +579,7 @@ function Select({ label, value, onChange, options, placeholder = "Selecione...",
 }
 
 /** =========================
- *  Gráfico simples (lucro por mês)
+ *  Gráfico simples
  *  ========================= */
 function BarsChart({ data, title }) {
   const max = Math.max(1, ...data);
@@ -726,7 +699,7 @@ function recalcClientAggregates(clientsArr, salesArr) {
 }
 
 /** =========================
- *  AUTH (com mostrar/ocultar senha)
+ *  AUTH
  *  ========================= */
 function AuthScreen({ onLogged }) {
   const [mode, setMode] = useState("login");
@@ -886,7 +859,6 @@ export default function App() {
 
   const [toast, setToast] = useState({ visible: false, message: "", type: "info" });
 
-  // Form venda
   const [clientId, setClientId] = useState("none");
   const [providerId, setProviderId] = useState(PROVIDERS[0].id);
   const [faceCents, setFaceCents] = useState(10000);
@@ -894,7 +866,6 @@ export default function App() {
   const [vrCents, setVrCents] = useState(0);
   const [salePctStr, setSalePctStr] = useState("15");
 
-  // Data/hora
   const [selYear, setSelYear] = useState(now.getFullYear());
   const [selMonth, setSelMonth] = useState(now.getMonth() + 1);
   const [selDay, setSelDay] = useState(now.getDate());
@@ -902,35 +873,29 @@ export default function App() {
   const [selMinute, setSelMinute] = useState(Math.floor(now.getMinutes() / 5) * 5);
   const [useNowTime, setUseNowTime] = useState(true);
 
-  // Filtros vendas
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
   const [soldBaseVendas, setSoldBaseVendas] = useState("face");
   const [providerFilterVendas, setProviderFilterVendas] = useState("all");
   const [statusFilterVendas, setStatusFilterVendas] = useState("all");
 
-  // Resumo
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();
   const [providerFilterResumo, setProviderFilterResumo] = useState("all");
   const [soldBaseResumo, setSoldBaseResumo] = useState("face");
 
-  // Calendário
   const [calMonth, setCalMonth] = useState(now.getMonth() + 1);
   const [calYear, setCalYear] = useState(now.getFullYear());
 
-  // Edit/pagamento
   const [editSale, setEditSale] = useState(null);
   const [markPaidSale, setMarkPaidSale] = useState(null);
   const [paidAmountCents, setPaidAmountCents] = useState(0);
   const [paidMethod, setPaidMethod] = useState("pix");
   const [paidNotes, setPaidNotes] = useState("");
 
-  // Confirmações
   const [confirmDeleteClient, setConfirmDeleteClient] = useState(null);
   const [confirmDeleteSale, setConfirmDeleteSale] = useState(null);
 
-  // Edit cliente
   const [editClient, setEditClient] = useState(null);
   const [editCliName, setEditCliName] = useState("");
   const [editCliPhone, setEditCliPhone] = useState("");
@@ -939,7 +904,6 @@ export default function App() {
   const [editCliPixKey, setEditCliPixKey] = useState("");
   const [editCliProviderId, setEditCliProviderId] = useState(PROVIDERS[0].id);
 
-  // Add cliente
   const [cliName, setCliName] = useState("");
   const [cliPhone, setCliPhone] = useState("");
   const [cliCpf, setCliCpf] = useState("");
@@ -947,11 +911,9 @@ export default function App() {
   const [cliPixKey, setCliPixKey] = useState("");
   const [cliProviderId, setCliProviderId] = useState(PROVIDERS[0].id);
 
-  // Busca/ordenação clientes
   const [clientSearch, setClientSearch] = useState("");
   const [clientSort, setClientSort] = useState("name_asc");
 
-  // Status conexão
   const [syncState, setSyncState] = useState("online");
 
   const showToast = (message, type = "info", ms = 2200) => {
@@ -970,7 +932,6 @@ export default function App() {
     }
   };
 
-  /** AUTH session */
   useEffect(() => {
     let sub;
     (async () => {
@@ -1000,7 +961,6 @@ export default function App() {
     setProviderId(PROVIDERS[0].id);
   };
 
-  /** ROLE */
   const fetchRole = async () => {
     try {
       if (!user?.id) return setRole("user");
@@ -1023,7 +983,7 @@ export default function App() {
   /** SALES */
   const mapRowToSale = (r) => ({
     id: r.id,
-    createdBy: r.created_by,
+    createdBy: r.owner_id,
     dateISO: r.date_at,
     clientId: r.client_id || null,
     clientName: r.client_name || "",
@@ -1046,9 +1006,16 @@ export default function App() {
     if (!user?.id) return;
 
     try {
-      const { data, error } = await runWithSyncStatus(() => supabase.from(SALES_TABLE).select("*").order("date_at", { ascending: false }));
+      const { data, error } = await runWithSyncStatus(() =>
+        supabase
+          .from(SALES_TABLE)
+          .select("*")
+          .eq("owner_id", user.id)
+          .order("date_at", { ascending: false })
+      );
+
       if (error) {
-        if (!silent) Alert.alert("Erro", "Não consegui carregar as vendas do Supabase.");
+        if (!silent) Alert.alert("Erro", error.message || "Não consegui carregar as vendas do Supabase.");
         return;
       }
       const mapped = (data || []).map(mapRowToSale);
@@ -1183,7 +1150,6 @@ export default function App() {
     }
   };
 
-  /** Auto refresh */
   useEffect(() => {
     if (!user?.id) return;
 
@@ -1233,7 +1199,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
-  /** Helpers selects */
   const availableYears = useMemo(() => {
     const yearsSet = new Set();
     sales.forEach((s) => yearsSet.add(new Date(s.dateISO).getFullYear()));
@@ -1259,7 +1224,6 @@ export default function App() {
   const hourOptions = useMemo(() => Array.from({ length: 24 }, (_, h) => ({ label: pad2(h), value: h })), []);
   const minuteOptions = useMemo(() => Array.from({ length: 12 }, (_, i) => i * 5).map((m) => ({ label: pad2(m), value: m })), []);
 
-  /** Clientes options + auto provider */
   const clientsOptions = useMemo(
     () => [{ label: "Sem cliente", value: "none" }, ...[...clients].sort((a, b) => (a.name || "").localeCompare(b.name || "", "pt-BR", { sensitivity: "base" })).map((c) => ({ label: c.name, value: c.id }))],
     [clients]
@@ -1274,7 +1238,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId]);
 
-  /** Busca/ordenação clientes */
   const filteredClients = useMemo(() => {
     const q = String(clientSearch || "").trim().toLowerCase();
     if (!q) return clients;
@@ -1310,13 +1273,11 @@ export default function App() {
     return arr;
   }, [filteredClients, clientSort]);
 
-  /** Contagem vendas vinculadas */
   const confirmDeleteClientLinkedSalesCount = useMemo(() => {
     if (!confirmDeleteClient?.id) return 0;
     return sales.filter((s) => s.clientId === confirmDeleteClient.id).length;
   }, [sales, confirmDeleteClient]);
 
-  /** Contador pendentes topo */
   const pendingSalesCount = useMemo(() => sales.filter((s) => !s.paid).length, [sales]);
   const pendingSalesAmountCents = useMemo(() => {
     let total = 0;
@@ -1329,7 +1290,6 @@ export default function App() {
     return total;
   }, [sales]);
 
-  /** ============ RESUMO ============ */
   const monthSalesResumo = useMemo(() => {
     return sales.filter((s) => {
       const d = new Date(s.dateISO);
@@ -1380,7 +1340,6 @@ export default function App() {
     return arr;
   }, [sales, currentYear, providerFilterResumo]);
 
-  /** ============ CALENDÁRIO (D+15 + útil + feriado) ============ */
   const receivables = useMemo(() => {
     return (sales || []).map((s) => {
       const dueDate = dueDateDPlus15Business(s.dateISO);
@@ -1447,7 +1406,6 @@ export default function App() {
     return Array.from(map.entries()).map(([dateLabel, items]) => ({ dateLabel, items }));
   }, [receivablesFiltered]);
 
-  /** ============ ADD CLIENTE ============ */
   const handleAddClient = async () => {
     const name = (cliName || "").trim();
     if (!name) return Alert.alert("Atenção", "Informe o nome do cliente.");
@@ -1496,20 +1454,31 @@ export default function App() {
   const faceCentsToUse = derivedFaceCents > 0 ? derivedFaceCents : faceCents || 0;
 
   const handleAddSale = async () => {
-    if (!user?.id) return;
+    if (!user?.id) {
+      Alert.alert("Erro", "Usuário não autenticado.");
+      return;
+    }
 
     const face = faceCentsToUse / 100;
     const salePct = pctStrToFloat(salePctStr);
 
-    if (face <= 0) return Alert.alert("Ops", "Informe um valor válido (preencha VA/VR ou Valor Face).");
-    if (salePct <= 0 || salePct > 1) return Alert.alert("Ops", "Informe um % de venda entre 0 e 100.");
+    if (face <= 0) {
+      Alert.alert("Ops", "Informe um valor válido (preencha VA/VR ou Valor Face).");
+      return;
+    }
+
+    if (salePct <= 0 || salePct > 1) {
+      Alert.alert("Ops", "Informe um % de venda entre 0 e 100.");
+      return;
+    }
 
     const retention = providerRetention(providerId);
     if (salePct < retention) {
-      return Alert.alert(
+      Alert.alert(
         "Atenção",
         `O % de venda (${(salePct * 100).toFixed(2)}%) não pode ser menor que a retenção do provedor (${(retention * 100).toFixed(4)}%).`
       );
+      return;
     }
 
     const nowAtSave = new Date();
@@ -1517,12 +1486,16 @@ export default function App() {
     const minute = useNowTime ? nowAtSave.getMinutes() : selMinute;
 
     const d = new Date(selYear, selMonth - 1, selDay, hour, minute, 0);
-    if (isNaN(d.getTime())) return Alert.alert("Ops", "Data/hora inválidas.");
+    if (isNaN(d.getTime())) {
+      Alert.alert("Ops", "Data/hora inválidas.");
+      return;
+    }
 
     const cli = clientId !== "none" ? getClientById(clientId) : null;
 
     const insertRow = {
-      created_by: user.id,
+      id: genId(),
+      owner_id: user.id,
       date_at: d.toISOString(),
       client_id: clientId !== "none" ? String(clientId) : null,
       client_name: cli?.name ?? "",
@@ -1531,13 +1504,23 @@ export default function App() {
       va_cents: vaCents || 0,
       vr_cents: vrCents || 0,
       sale_pct: salePct,
-      retention_pct: retention, // 0.036005
+      retention_pct: retention,
       paid: false,
     };
 
+    console.log("Tentando inserir venda:", insertRow);
+
     try {
-      const { error } = await runWithSyncStatus(() => supabase.from(SALES_TABLE).insert([insertRow]));
-      if (error) return Alert.alert("Erro ao salvar", error.message);
+      const { data, error } = await runWithSyncStatus(() =>
+        supabase.from(SALES_TABLE).insert([insertRow]).select()
+      );
+
+      console.log("Retorno insert:", { data, error });
+
+      if (error) {
+        Alert.alert("Erro ao salvar", error.message || JSON.stringify(error));
+        return;
+      }
 
       setVaCents(0);
       setVrCents(0);
@@ -1546,11 +1529,11 @@ export default function App() {
       await loadSalesFromSupabase({ silent: true });
       showToast("Venda registrada com sucesso.", "success");
     } catch (e) {
+      console.log("Erro handleAddSale:", e);
       Alert.alert("Erro", e?.message || "Falha ao salvar venda.");
     }
   };
 
-  /** Export CSV */
   const handleExportCSV = async () => {
     if (sales.length === 0) return Alert.alert("Nada para exportar", "Registre ao menos uma venda.");
 
@@ -1636,7 +1619,6 @@ export default function App() {
     }
   };
 
-  /** Filtros vendas */
   const monthSalesVendas = useMemo(() => {
     return sales.filter((s) => {
       const d = new Date(s.dateISO);
@@ -1676,7 +1658,6 @@ export default function App() {
     return tot / 100;
   }, [sales, month, year]);
 
-  /** Nota */
   const shareNota = async (s) => {
     const d = new Date(s.dateISO);
     const face = (s.faceCents || 0) / 100;
@@ -1733,7 +1714,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
     }
   };
 
-  /** Edit venda */
   const openEdit = (s) => setEditSale({ ...s });
   const saveEdit = async () => {
     if (!editSale) return;
@@ -1762,7 +1742,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
     }
   };
 
-  /** Marcar pago */
   const openMarkPaidModal = (s) => {
     setMarkPaidSale(s);
     const faceCents_ = s.faceCents || 0;
@@ -1804,7 +1783,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
     }
   };
 
-  /** Excluir venda */
   const openConfirmDeleteSale = (sale) => setConfirmDeleteSale(sale);
   const cancelDeleteSale = () => setConfirmDeleteSale(null);
 
@@ -1824,7 +1802,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
     }
   };
 
-  /** Excluir cliente */
   const openConfirmDeleteClient = (client) => setConfirmDeleteClient(client);
   const cancelDeleteClient = () => setConfirmDeleteClient(null);
 
@@ -1847,7 +1824,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
     showToast("Cliente excluído.", "success");
   };
 
-  /** Edit cliente */
   const openEditClient = (c) => {
     setEditClient(c);
     setEditCliName(c.name || "");
@@ -1894,7 +1870,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
     showToast("Cliente atualizado.", "success");
   };
 
-  /** Tab Vendas */
   function VendasTab() {
     return (
       <FlatList
@@ -2084,84 +2059,505 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
   }
 
   function CalendarioRecebiveisTab() {
+    const [selectedDay, setSelectedDay] = useState(null);
+    const [onlyPending, setOnlyPending] = useState(false);
+
+    const monthLabel = `${MONTHS[calMonth - 1]} / ${calYear}`;
+
+    const shadowCard = {
+      shadowColor: "#000",
+      shadowOpacity: 0.18,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 6,
+    };
+
+    const ChipButton = ({ label, onPress, tone = "neutral" }) => {
+      const palette =
+        tone === "primary"
+          ? { bg: UI.primary, border: UI.primary, text: "#fff" }
+          : tone === "danger"
+          ? { bg: UI.danger, border: UI.danger, text: "#fff" }
+          : tone === "info"
+          ? { bg: UI.bg2, border: UI.info, text: UI.text }
+          : { bg: UI.bg2, border: UI.border, text: UI.text };
+
+      return (
+        <TouchableOpacity
+          onPress={onPress}
+          style={{
+            paddingVertical: 10,
+            paddingHorizontal: 12,
+            backgroundColor: palette.bg,
+            borderRadius: 999,
+            borderWidth: 1,
+            borderColor: palette.border,
+          }}
+        >
+          <Text style={{ color: palette.text, fontWeight: "900" }}>{label}</Text>
+        </TouchableOpacity>
+      );
+    };
+
+    const MiniStat = ({ title, value, hint }) => (
+      <View
+        style={{
+          flex: 1,
+          minWidth: 160,
+          backgroundColor: UI.panel,
+          borderRadius: 16,
+          borderWidth: 1,
+          borderColor: UI.border,
+          padding: 12,
+          ...shadowCard,
+        }}
+      >
+        <Text style={{ color: UI.textMuted, fontSize: 12, textAlign: "left" }}>{title}</Text>
+        <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginTop: 4, textAlign: "left" }}>{value}</Text>
+        {!!hint && <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 6, textAlign: "left" }}>{hint}</Text>}
+      </View>
+    );
+
+    const Badge = ({ text, tone = "info" }) => {
+      const palette =
+        tone === "success"
+          ? { bg: "#052e1b", border: UI.success, text: "#dcfce7" }
+          : tone === "warning"
+          ? { bg: "#2a1405", border: UI.warning, text: "#fde68a" }
+          : tone === "danger"
+          ? { bg: "#3b0a0a", border: UI.danger, text: "#fee2e2" }
+          : { bg: "#0b2942", border: UI.info, text: "#e0f2fe" };
+
+      return (
+        <View style={{ paddingVertical: 4, paddingHorizontal: 8, borderRadius: 999, backgroundColor: palette.bg, borderWidth: 1, borderColor: palette.border }}>
+          <Text style={{ color: palette.text, fontWeight: "900", fontSize: 12 }}>{text}</Text>
+        </View>
+      );
+    };
+
+    const goPrevMonth = () => {
+      const d = new Date(calYear, calMonth - 2, 1);
+      setCalYear(d.getFullYear());
+      setCalMonth(d.getMonth() + 1);
+      setSelectedDay(null);
+    };
+
+    const goNextMonth = () => {
+      const d = new Date(calYear, calMonth, 1);
+      setCalYear(d.getFullYear());
+      setCalMonth(d.getMonth() + 1);
+      setSelectedDay(null);
+    };
+
+    const goToday = () => {
+      const today = new Date();
+      const y = today.getFullYear();
+      const m = today.getMonth() + 1;
+      const d = today.getDate();
+      setCalYear(y);
+      setCalMonth(m);
+      setSelectedDay(d);
+    };
+
+    const receivablesFilteredUI = useMemo(() => {
+      const base = receivablesFiltered || [];
+      if (!onlyPending) return base;
+      return base.filter((r) => !r.paid);
+    }, [receivablesFiltered, onlyPending]);
+
+    const receivablesTotalsUI = useMemo(() => {
+      let soldFaceCents = 0;
+      let receiveCents = 0;
+      let transferClientCents = 0;
+      let profitCents = 0;
+
+      receivablesFilteredUI.forEach((r) => {
+        soldFaceCents += r.faceCents || 0;
+        receiveCents += r.receiveCents || 0;
+        transferClientCents += r.transferClientCents || 0;
+        profitCents += r.profitCents || 0;
+      });
+
+      return { soldFaceCents, receiveCents, transferClientCents, profitCents };
+    }, [receivablesFilteredUI]);
+
+    const receivablesGroupsUI = useMemo(() => {
+      const map = new Map();
+      for (const r of receivablesFilteredUI) {
+        const d = new Date(r.dueDateISO);
+        const key = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(r);
+      }
+      return Array.from(map.entries()).map(([dateLabel, items]) => ({ dateLabel, items }));
+    }, [receivablesFilteredUI]);
+
+    const dayMap = useMemo(() => {
+      const map = new Map();
+      for (const r of receivablesFilteredUI) {
+        const day = r.dueD;
+        const cur = map.get(day) || { totalReceiveCents: 0, count: 0, items: [] };
+        cur.totalReceiveCents += r.receiveCents || 0;
+        cur.count += 1;
+        cur.items.push(r);
+        map.set(day, cur);
+      }
+      return map;
+    }, [receivablesFilteredUI]);
+
+    const grid = useMemo(() => {
+      const first = new Date(calYear, calMonth - 1, 1);
+      const firstWeekday = first.getDay();
+      const daysTotal = daysInMonth(calYear, calMonth);
+
+      const mondayIndex = (firstWeekday + 6) % 7;
+      const cells = [];
+
+      for (let i = 0; i < mondayIndex; i++) cells.push({ kind: "empty", key: `e-${i}` });
+
+      for (let d = 1; d <= daysTotal; d++) {
+        const dt = new Date(calYear, calMonth - 1, d, 0, 0, 0);
+        const today = startOfDay(new Date());
+        const isToday = dateKey(dt) === dateKey(today);
+        const has = dayMap.has(d);
+        cells.push({ kind: "day", key: `d-${d}`, d, isToday, has });
+      }
+
+      while (cells.length % 7 !== 0) cells.push({ kind: "empty", key: `t-${cells.length}` });
+
+      const rows = [];
+      for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+      return rows;
+    }, [calYear, calMonth, dayMap]);
+
+    const selectedItems = useMemo(() => {
+      if (!selectedDay) return [];
+      return (dayMap.get(selectedDay)?.items || [])
+        .slice()
+        .sort((a, b) => (a.clientName || "").localeCompare(b.clientName || "", "pt-BR", { sensitivity: "base" }));
+    }, [selectedDay, dayMap]);
+
+    const selectedMeta = useMemo(() => {
+      if (!selectedDay) return null;
+      return dayMap.get(selectedDay) || null;
+    }, [selectedDay, dayMap]);
+
+    const weekdayLabels = ["SEG", "TER", "QUA", "QUI", "SEX", "SÁB", "DOM"];
+
+    const ReceivableRow = ({ r }) => {
+      const saleDate = new Date(r.dateISO);
+      const dueDate = new Date(r.dueDateISO);
+
+      const urgencyTone = r.daysRemaining <= 1 ? "danger" : r.daysRemaining <= 3 ? "warning" : "info";
+
+      return (
+        <View
+          style={{
+            marginTop: 10,
+            backgroundColor: UI.panel,
+            borderWidth: 1,
+            borderColor: UI.border,
+            borderRadius: 16,
+            padding: 12,
+            ...shadowCard,
+          }}
+        >
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14, textAlign: "left" }}>
+                {(r.clientName ? r.clientName + " • " : "") + providerName(r.providerId)}
+              </Text>
+              <Text style={{ color: UI.textMuted, marginTop: 2, textAlign: "left" }}>
+                Venda: {saleDate.toLocaleDateString("pt-BR")} • Recebo: {dueDate.toLocaleDateString("pt-BR")}
+              </Text>
+            </View>
+
+            <View style={{ alignItems: "flex-end", gap: 8 }}>
+              <Badge text={`Faltam ${r.daysRemaining}d`} tone={urgencyTone} />
+              {r.paid ? <Badge text="Venda marcada como paga" tone="success" /> : null}
+            </View>
+          </View>
+
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
+            <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.bg2, borderWidth: 1, borderColor: UI.border, borderRadius: 14, padding: 10 }}>
+              <Text style={{ color: UI.textMuted, fontSize: 12, textAlign: "left" }}>Vou receber</Text>
+              <Text style={{ color: "#fff", fontWeight: "900", fontSize: 16, marginTop: 2, textAlign: "left" }}>{centsToMoneyStr(r.receiveCents)}</Text>
+              <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 6, textAlign: "left" }}>Face: {centsToMoneyStr(r.faceCents)}</Text>
+            </View>
+
+            <View style={{ flex: 1, minWidth: 150, backgroundColor: UI.bg2, borderWidth: 1, borderColor: UI.border, borderRadius: 14, padding: 10 }}>
+              <Text style={{ color: UI.textMuted, fontSize: 12, textAlign: "left" }}>Lucro</Text>
+              <Text style={{ color: UI.greenText, fontWeight: "900", fontSize: 16, marginTop: 2, textAlign: "left" }}>{centsToMoneyStr(r.profitCents)}</Text>
+              <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 6, textAlign: "left" }}>Cliente: {centsToMoneyStr(r.transferClientCents)}</Text>
+            </View>
+          </View>
+        </View>
+      );
+    };
+
+    const bottomBarH = 84;
+
     return (
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-        <Text style={{ color: "#fff", fontSize: 22, fontWeight: "700", marginBottom: 8, textAlign: "left" }}>
-          Calendário de Recebíveis (D+15 • útil) — {MONTHS[calMonth - 1]} / {calYear}
-        </Text>
+      <View style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: bottomBarH + 20 }}>
+          <View
+            style={{
+              backgroundColor: UI.panelAlt,
+              borderWidth: 1,
+              borderColor: UI.border,
+              borderRadius: 18,
+              padding: 14,
+              ...shadowCard,
+            }}
+          >
+            <Text style={{ color: UI.textMuted, fontSize: 12, textAlign: "left" }}>Calendário de Recebíveis</Text>
+            <Text style={{ color: "#fff", fontSize: 20, fontWeight: "900", marginTop: 4, textAlign: "left" }}>{monthLabel}</Text>
 
-        <Text style={{ color: UI.textDim, fontSize: 12, marginBottom: 12, textAlign: "left" }}>
-          Regra: venda + 15 dias corridos, se cair em fim de semana ou feriado → próximo dia útil. • Vou receber = Face - Retenção (3,6005%).
-        </Text>
+            <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 8, lineHeight: 18, textAlign: "left" }}>
+              Regra: venda + 15 dias corridos, se cair em fim de semana/feriado → próximo dia útil. • Vou receber = Face - Retenção (3,6005%).
+            </Text>
 
-        <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap" }}>
-          <Select label="Mês (recebimento)" value={calMonth} onChange={(v) => setCalMonth(Number(v))} options={Array.from({ length: 12 }, (_, i) => ({ label: MONTHS[i], value: i + 1 }))} />
-          <Select
-            label="Ano (recebimento)"
-            value={calYear}
-            onChange={(v) => setCalYear(Number(v))}
-            options={availableYears.concat([now.getFullYear() + 1]).filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => b - a).map((y) => ({ label: String(y), value: y }))}
-          />
-        </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 12, alignItems: "center" }}>
+              <ChipButton label="Hoje" onPress={goToday} tone="info" />
 
-        <View style={{ flexDirection: "row", gap: 12, marginTop: 12, flexWrap: "wrap" }}>
-          <Card title="Vendi (Face)" value={centsToMoneyStr(receivablesTotals.soldFaceCents)} />
-          <Card title="Vou receber" value={centsToMoneyStr(receivablesTotals.receiveCents)} />
-        </View>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  paddingVertical: 8,
+                  paddingHorizontal: 12,
+                  borderRadius: 999,
+                  backgroundColor: UI.bg2,
+                  borderWidth: 1,
+                  borderColor: UI.border,
+                }}
+              >
+                <Text style={{ color: UI.text, fontWeight: "800" }}>Somente pendentes</Text>
+                <Switch value={onlyPending} onValueChange={(v) => { setOnlyPending(v); setSelectedDay(null); }} />
+              </View>
+            </View>
 
-        <View style={{ flexDirection: "row", gap: 12, marginTop: 12, flexWrap: "wrap" }}>
-          <Card title="Transferido ao cliente" value={centsToMoneyStr(receivablesTotals.transferClientCents)} />
-          <Card title="Lucro" value={centsToMoneyStr(receivablesTotals.profitCents)} />
-        </View>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
+              <TouchableOpacity onPress={goPrevMonth} style={{ paddingVertical: 10, paddingHorizontal: 12, backgroundColor: UI.bg2, borderRadius: 12, borderWidth: 1, borderColor: UI.border }}>
+                <Text style={{ color: UI.text, fontWeight: "900" }}>◀</Text>
+              </TouchableOpacity>
 
-        {receivablesGroups.length === 0 ? (
-          <Text style={{ color: UI.textMuted, textAlign: "center", marginTop: 18 }}>Nenhum recebível previsto para este mês.</Text>
-        ) : (
-          receivablesGroups.map((grp) => (
-            <View key={grp.dateLabel} style={{ marginTop: 16 }}>
-              <View style={{ paddingVertical: 8, paddingHorizontal: 10, borderRadius: 12, backgroundColor: UI.bg2, borderWidth: 1, borderColor: UI.border }}>
-                <Text style={{ color: "#fff", fontWeight: "800", textAlign: "left" }}>{grp.dateLabel}</Text>
-                <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 2, textAlign: "left" }}>{grp.items.length} item(ns)</Text>
+              <View style={{ flex: 1, minWidth: 220, flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
+                <Select
+                  label="Mês (recebimento)"
+                  value={calMonth}
+                  onChange={(v) => { setCalMonth(Number(v)); setSelectedDay(null); }}
+                  options={Array.from({ length: 12 }, (_, i) => ({ label: MONTHS[i], value: i + 1 }))}
+                />
+                <Select
+                  label="Ano (recebimento)"
+                  value={calYear}
+                  onChange={(v) => { setCalYear(Number(v)); setSelectedDay(null); }}
+                  options={availableYears
+                    .concat([now.getFullYear() + 1])
+                    .filter((v, i, a) => a.indexOf(v) === i)
+                    .sort((a, b) => b - a)
+                    .map((y) => ({ label: String(y), value: y }))}
+                />
               </View>
 
-              {grp.items.map((r) => {
-                const saleDate = new Date(r.dateISO);
-                const dueDate = new Date(r.dueDateISO);
-
-                return (
-                  <View key={r.id} style={{ marginTop: 10, backgroundColor: UI.panel, borderWidth: 1, borderColor: UI.border, borderRadius: 12, padding: 12 }}>
-                    <Text style={{ color: UI.text, fontWeight: "800", textAlign: "left" }}>
-                      {(r.clientName ? r.clientName + " • " : "") + providerName(r.providerId)}
-                    </Text>
-
-                    <Text style={{ color: UI.textMuted, marginTop: 2, textAlign: "left" }}>
-                      Venda: {saleDate.toLocaleDateString("pt-BR")} • Recebo: {dueDate.toLocaleDateString("pt-BR")} • faltam {r.daysRemaining} dia(s)
-                    </Text>
-
-                    <View style={{ flexDirection: "row", gap: 12, marginTop: 10, flexWrap: "wrap" }}>
-                      <Card title="Vendi (Face)" value={centsToMoneyStr(r.faceCents)} />
-                      <Card title="Vou receber" value={centsToMoneyStr(r.receiveCents)} />
-                    </View>
-
-                    <View style={{ flexDirection: "row", gap: 12, marginTop: 10, flexWrap: "wrap" }}>
-                      <Card title="Transferido ao cliente" value={centsToMoneyStr(r.transferClientCents)} />
-                      <Card title="Lucro" value={centsToMoneyStr(r.profitCents)} />
-                    </View>
-
-                    <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 8, textAlign: "left" }}>
-                      % venda: {((r.salePct || 0) * 100).toFixed(2)}% • retenção: {(providerRetention(r.providerId) * 100).toFixed(4)}% {r.paid ? " • (Venda marcada como paga)" : ""}
-                    </Text>
-                  </View>
-                );
-              })}
+              <TouchableOpacity onPress={goNextMonth} style={{ paddingVertical: 10, paddingHorizontal: 12, backgroundColor: UI.bg2, borderRadius: 12, borderWidth: 1, borderColor: UI.border }}>
+                <Text style={{ color: UI.text, fontWeight: "900" }}>▶</Text>
+              </TouchableOpacity>
             </View>
-          ))
-        )}
-      </ScrollView>
+          </View>
+
+          <View style={{ flexDirection: "row", gap: 12, marginTop: 14, flexWrap: "wrap" }}>
+            <MiniStat title="Vendi (Face)" value={centsToMoneyStr(receivablesTotalsUI.soldFaceCents)} hint={onlyPending ? "Aplicado: somente pendentes" : "Todos os recebíveis do mês"} />
+            <MiniStat title="Vou receber" value={centsToMoneyStr(receivablesTotalsUI.receiveCents)} hint=" " />
+          </View>
+
+          <View style={{ flexDirection: "row", gap: 12, marginTop: 12, flexWrap: "wrap" }}>
+            <MiniStat title="Transferido ao cliente" value={centsToMoneyStr(receivablesTotalsUI.transferClientCents)} hint=" " />
+            <MiniStat title="Lucro" value={centsToMoneyStr(receivablesTotalsUI.profitCents)} hint=" " />
+          </View>
+
+          <View
+            style={{
+              marginTop: 16,
+              backgroundColor: UI.panelAlt,
+              borderWidth: 1,
+              borderColor: UI.border,
+              borderRadius: 18,
+              padding: 12,
+              ...shadowCard,
+            }}
+          >
+            <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 10 }}>
+              {weekdayLabels.map((w) => (
+                <Text key={w} style={{ flex: 1, textAlign: "center", color: UI.textDim, fontWeight: "900", fontSize: 11 }}>
+                  {w}
+                </Text>
+              ))}
+            </View>
+
+            {grid.map((row, ridx) => (
+              <View key={`r-${ridx}`} style={{ flexDirection: "row" }}>
+                {row.map((cell) => {
+                  if (cell.kind === "empty") return <View key={cell.key} style={{ flex: 1, aspectRatio: 1, margin: 4 }} />;
+
+                  const meta = dayMap.get(cell.d);
+                  const isSelected = selectedDay === cell.d;
+
+                  const baseBg = UI.bg2;
+                  const selectedBg = "#1e293b";
+                  const todayBorder = UI.info;
+
+                  return (
+                    <Pressable
+                      key={cell.key}
+                      onPress={() => {
+                        if (cell.has) setSelectedDay(cell.d);
+                        else setSelectedDay((prev) => (prev === cell.d ? null : cell.d));
+                      }}
+                      style={({ pressed }) => ({
+                        flex: 1,
+                        aspectRatio: 1,
+                        margin: 4,
+                        borderRadius: 14,
+                        backgroundColor: isSelected ? selectedBg : baseBg,
+                        borderWidth: cell.isToday ? 2 : 1,
+                        borderColor: cell.isToday ? todayBorder : UI.border,
+                        opacity: pressed ? 0.85 : 1,
+                        padding: 8,
+                        justifyContent: "space-between",
+                      })}
+                    >
+                      <Text style={{ color: "#fff", fontWeight: "900", textAlign: "left" }}>{cell.d}</Text>
+
+                      {cell.has ? (
+                        <View style={{ gap: 6 }}>
+                          <View style={{ alignSelf: "flex-start", paddingVertical: 3, paddingHorizontal: 7, borderRadius: 999, backgroundColor: "#052e1b", borderWidth: 1, borderColor: UI.success }}>
+                            <Text style={{ color: "#dcfce7", fontSize: 11, fontWeight: "900" }}>{meta.count}x</Text>
+                          </View>
+                          <Text style={{ color: UI.greenText, fontWeight: "900", fontSize: 11, textAlign: "left" }} numberOfLines={1}>
+                            {centsToMoneyStr(meta.totalReceiveCents)}
+                          </Text>
+                        </View>
+                      ) : (
+                        <Text style={{ color: UI.textDim, fontSize: 10, textAlign: "left" }}>—</Text>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+
+          {selectedDay ? (
+            <View style={{ marginTop: 14 }}>
+              <View
+                style={{
+                  paddingVertical: 10,
+                  paddingHorizontal: 12,
+                  borderRadius: 16,
+                  backgroundColor: UI.bg2,
+                  borderWidth: 1,
+                  borderColor: UI.border,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: "#fff", fontWeight: "900", textAlign: "left" }}>
+                    Dia {pad2(selectedDay)}/{pad2(calMonth)}/{calYear}
+                  </Text>
+                  <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 2, textAlign: "left" }}>
+                    {selectedMeta ? `${selectedMeta.count} item(ns) • Total: ${centsToMoneyStr(selectedMeta.totalReceiveCents)}` : "Sem recebíveis no dia"}
+                  </Text>
+                </View>
+
+                <TouchableOpacity onPress={() => setSelectedDay(null)} style={{ paddingVertical: 8, paddingHorizontal: 10, borderRadius: 12, backgroundColor: UI.panel, borderWidth: 1, borderColor: UI.border }}>
+                  <Text style={{ color: UI.text, fontWeight: "900" }}>Fechar</Text>
+                </TouchableOpacity>
+              </View>
+
+              {selectedItems.length === 0 ? (
+                <Text style={{ color: UI.textMuted, textAlign: "center", marginTop: 12 }}>Nenhum recebível previsto para este dia.</Text>
+              ) : (
+                selectedItems.map((r) => <ReceivableRow key={r.id} r={r} />)
+              )}
+            </View>
+          ) : null}
+
+          <View style={{ marginTop: 18 }}>
+            <Text style={{ color: UI.textMuted, fontWeight: "900", marginBottom: 8, textAlign: "left" }}>
+              Lista por data (mês) {onlyPending ? "• pendentes" : ""}
+            </Text>
+
+            {receivablesGroupsUI.length === 0 ? (
+              <Text style={{ color: UI.textMuted, textAlign: "center", marginTop: 8 }}>Nenhum recebível previsto para este mês.</Text>
+            ) : (
+              receivablesGroupsUI.map((grp) => (
+                <View key={grp.dateLabel} style={{ marginTop: 12 }}>
+                  <View
+                    style={{
+                      paddingVertical: 10,
+                      paddingHorizontal: 12,
+                      borderRadius: 16,
+                      backgroundColor: UI.bg2,
+                      borderWidth: 1,
+                      borderColor: UI.border,
+                    }}
+                  >
+                    <Text style={{ color: "#fff", fontWeight: "900", textAlign: "left" }}>{grp.dateLabel}</Text>
+                    <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 2, textAlign: "left" }}>{grp.items.length} item(ns)</Text>
+                  </View>
+
+                  {grp.items.map((r) => (
+                    <ReceivableRow key={r.id} r={r} />
+                  ))}
+                </View>
+              ))
+            )}
+          </View>
+        </ScrollView>
+
+        <View
+          style={{
+            position: "absolute",
+            left: 12,
+            right: 12,
+            bottom: 12,
+            backgroundColor: UI.panelAlt,
+            borderWidth: 1,
+            borderColor: UI.border,
+            borderRadius: 18,
+            paddingVertical: 12,
+            paddingHorizontal: 14,
+            ...shadowCard,
+          }}
+        >
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: UI.textMuted, fontSize: 12, textAlign: "left" }}>
+                Total do mês {onlyPending ? "(pendentes)" : ""} • {receivablesFilteredUI.length} item(ns)
+              </Text>
+              <Text style={{ color: "#fff", fontWeight: "900", fontSize: 16, marginTop: 4, textAlign: "left" }}>
+                Vou receber: {centsToMoneyStr(receivablesTotalsUI.receiveCents)}
+              </Text>
+            </View>
+
+            <View style={{ alignItems: "flex-end" }}>
+              <Text style={{ color: UI.textMuted, fontSize: 12, textAlign: "right" }}>Lucro</Text>
+              <Text style={{ color: UI.greenText, fontWeight: "900", fontSize: 16, marginTop: 4, textAlign: "right" }}>
+                {centsToMoneyStr(receivablesTotalsUI.profitCents)}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
     );
   }
 
-  /** Tabs list */
   const TABS = [
     { key: "cadastro", label: "Vendas\n(Cadastrar)" },
     { key: "resumo", label: "Resumo" },
@@ -2170,7 +2566,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
     { key: "clientes", label: "Clientes" },
   ];
 
-  /** Loading auth */
   if (!authChecked) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: UI.bg, justifyContent: "center", alignItems: "center" }}>
@@ -2179,16 +2574,13 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
     );
   }
 
-  /** Not logged */
   if (!user) return <AuthScreen onLogged={() => {}} />;
 
-  /** MAIN UI */
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: UI.bg }}>
       <Toast visible={toast.visible} message={toast.message} type={toast.type} />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        {/* Top bar */}
         <View style={{ paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: UI.border, backgroundColor: UI.panelAlt, gap: 10 }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <TouchableOpacity onPress={() => setMenuOpen(true)} style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: UI.bg2, borderRadius: 10, borderWidth: 1, borderColor: UI.border }}>
@@ -2220,14 +2612,12 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
             </View>
           </View>
 
-          {/* Pendentes topo */}
           <View style={{ backgroundColor: "#2a1405", borderWidth: 1, borderColor: UI.warning, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
             <Text style={{ color: "#fde68a", fontWeight: "800", textAlign: "left", flex: 1 }}>Pendentes: {pendingSalesCount} venda(s)</Text>
             <Text style={{ color: "#fff", fontWeight: "800", textAlign: "right" }}>{centsToMoneyStr(pendingSalesAmountCents)}</Text>
           </View>
         </View>
 
-        {/* Tabs */}
         <View style={{ flexDirection: "row", padding: 8, gap: 8, backgroundColor: UI.panelAlt, borderBottomWidth: 1, borderBottomColor: UI.border }}>
           {TABS.map((t) => (
             <TouchableOpacity
@@ -2240,7 +2630,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
           ))}
         </View>
 
-        {/* Conteúdo */}
         {tab === "cadastro" ? (
           <ScrollView contentContainerStyle={{ padding: 16 }}>
             <Text style={{ color: "#fff", fontSize: 22, fontWeight: "700", marginBottom: 8, textAlign: "left" }}>Cadastrar venda</Text>
@@ -2382,7 +2771,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
           </ScrollView>
         )}
 
-        {/* Menu hamburguer */}
         <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
           <Pressable onPress={() => setMenuOpen(false)} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)", padding: 18, justifyContent: "center" }}>
             <Pressable onPress={() => {}} style={{ backgroundColor: UI.panelAlt, borderWidth: 1, borderColor: UI.borderSoft, borderRadius: 16, padding: 12 }}>
@@ -2416,7 +2804,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
           </Pressable>
         </Modal>
 
-        {/* Modal editar venda */}
         <Modal visible={!!editSale} transparent animationType="fade" onRequestClose={() => setEditSale(null)}>
           <Pressable onPress={() => setEditSale(null)} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}>
             <Pressable onPress={() => {}} style={{ backgroundColor: UI.panelAlt, borderWidth: 1, borderColor: UI.borderSoft, borderRadius: 16, padding: 16 }}>
@@ -2461,7 +2848,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
           </Pressable>
         </Modal>
 
-        {/* Modal marcar pago */}
         <Modal visible={!!markPaidSale} transparent animationType="fade" onRequestClose={() => setMarkPaidSale(null)}>
           <Pressable onPress={() => setMarkPaidSale(null)} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}>
             <Pressable onPress={() => {}} style={{ backgroundColor: UI.panelAlt, borderWidth: 1, borderColor: UI.borderSoft, borderRadius: 16, padding: 16 }}>
@@ -2502,7 +2888,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
           </Pressable>
         </Modal>
 
-        {/* Modal confirmar exclusão venda */}
         <Modal visible={!!confirmDeleteSale} transparent animationType="fade" onRequestClose={cancelDeleteSale}>
           <Pressable onPress={cancelDeleteSale} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}>
             <Pressable onPress={() => {}} style={{ backgroundColor: UI.panelAlt, borderWidth: 1, borderColor: UI.borderSoft, borderRadius: 16, padding: 16 }}>
@@ -2517,7 +2902,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
           </Pressable>
         </Modal>
 
-        {/* Modal confirmar exclusão cliente (com contagem) */}
         <Modal visible={!!confirmDeleteClient} transparent animationType="fade" onRequestClose={cancelDeleteClient}>
           <Pressable onPress={cancelDeleteClient} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}>
             <Pressable onPress={() => {}} style={{ backgroundColor: UI.panelAlt, borderWidth: 1, borderColor: UI.borderSoft, borderRadius: 16, padding: 16 }}>
@@ -2540,7 +2924,6 @@ Provedor: ${providerName(s.providerId)}${role === "admin" ? `\nCreatedBy: ${s.cr
           </Pressable>
         </Modal>
 
-        {/* Modal editar cliente */}
         <Modal visible={!!editClient} transparent animationType="fade" onRequestClose={cancelEditClient}>
           <Pressable onPress={cancelEditClient} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 20, justifyContent: "center" }}>
             <Pressable onPress={() => {}} style={{ backgroundColor: UI.panelAlt, borderWidth: 1, borderColor: UI.borderSoft, borderRadius: 16, padding: 16, maxHeight: "85%" }}>
