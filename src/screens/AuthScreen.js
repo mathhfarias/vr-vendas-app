@@ -1,19 +1,14 @@
-import React, { useState } from "react";
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  SafeAreaView,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+// src/screens/AuthScreen.js
+import React, { useMemo, useState } from "react";
+import { Alert, KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, Text, View, TouchableOpacity } from "react-native";
 
 import { supabase } from "../services/supabase";
-import { APP_COLORS } from "../constants/appConstants";
+import { UI, PROFILE_TABLE } from "../constants/appConstants";
 
 import { LabeledInput } from "../components/ui/Inputs";
-import { PrimaryButton, SecondaryButton } from "../components/ui/Buttons"; 
+import { PrimaryButton, SecondaryButton } from "../components/ui/Buttons";
+
+const normalizeEmail = (s) => String(s || "").trim().toLowerCase();
 
 export default function AuthScreen() {
   const [mode, setMode] = useState("login");
@@ -22,11 +17,15 @@ export default function AuthScreen() {
   const [pass2, setPass2] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const hasSupabaseEnv = useMemo(() => {
+    const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
+    const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+    return !!url && !!key;
+  }, []);
+
   const doLogin = async () => {
     const e = normalizeEmail(email);
-    if (!hasSupabaseEnv) {
-      return Alert.alert("Configuração faltando", "Defina EXPO_PUBLIC_SUPABASE_URL e EXPO_PUBLIC_SUPABASE_ANON_KEY.");
-    }
+    if (!hasSupabaseEnv) return Alert.alert("Configuração faltando", "Defina EXPO_PUBLIC_SUPABASE_URL e EXPO_PUBLIC_SUPABASE_ANON_KEY.");
     if (!e) return Alert.alert("Atenção", "Informe o e-mail.");
     if (!pass) return Alert.alert("Atenção", "Informe a senha.");
 
@@ -39,9 +38,7 @@ export default function AuthScreen() {
 
   const doSignup = async () => {
     const e = normalizeEmail(email);
-    if (!hasSupabaseEnv) {
-      return Alert.alert("Configuração faltando", "Defina EXPO_PUBLIC_SUPABASE_URL e EXPO_PUBLIC_SUPABASE_ANON_KEY.");
-    }
+    if (!hasSupabaseEnv) return Alert.alert("Configuração faltando", "Defina EXPO_PUBLIC_SUPABASE_URL e EXPO_PUBLIC_SUPABASE_ANON_KEY.");
     if (!e) return Alert.alert("Atenção", "Informe o e-mail.");
     if (!pass || pass.length < 6) return Alert.alert("Atenção", "Senha deve ter ao menos 6 caracteres.");
     if (pass !== pass2) return Alert.alert("Atenção", "As senhas não conferem.");
@@ -63,21 +60,26 @@ export default function AuthScreen() {
     setPass2("");
   };
 
+  const doResetPassword = async () => {
+    const e = normalizeEmail(email);
+    if (!hasSupabaseEnv) return Alert.alert("Configuração faltando", "Defina EXPO_PUBLIC_SUPABASE_URL e EXPO_PUBLIC_SUPABASE_ANON_KEY.");
+    if (!e) return Alert.alert("Atenção", "Digite seu e-mail para recuperar a senha.");
+
+    setLoading(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(e);
+    setLoading(false);
+
+    if (error) return Alert.alert("Erro", error.message);
+    Alert.alert("Enviado", "Se o e-mail existir, você receberá as instruções de recuperação.");
+  };
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.bg }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: UI.bg }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 18 }}>
-          <View
-            style={{
-              backgroundColor: COLORS.surface2,
-              borderWidth: 1,
-              borderColor: COLORS.border,
-              borderRadius: 18,
-              padding: 16,
-            }}
-          >
-            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "800" }}>VR Vendas</Text>
-            <Text style={{ color: COLORS.muted, marginTop: 4 }}>
+          <View style={{ backgroundColor: UI.bg2, borderWidth: 1, borderColor: UI.border, borderRadius: 18, padding: 16 }}>
+            <Text style={{ color: "#fff", fontSize: 22, fontWeight: "800", textAlign: "left" }}>VR Vendas</Text>
+            <Text style={{ color: UI.textMuted, marginTop: 4, textAlign: "left" }}>
               {mode === "login" ? "Entre com e-mail e senha" : "Crie sua conta"}
             </Text>
 
@@ -120,6 +122,12 @@ export default function AuthScreen() {
               )}
             </View>
 
+            {mode === "login" && (
+              <TouchableOpacity onPress={doResetPassword} style={{ marginTop: 10, alignSelf: "flex-start" }}>
+                <Text style={{ color: UI.info, fontWeight: "700", textAlign: "left" }}>Esqueci minha senha</Text>
+              </TouchableOpacity>
+            )}
+
             <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
               <SecondaryButton
                 title={mode === "login" ? "Criar conta" : "Já tenho conta"}
@@ -131,7 +139,7 @@ export default function AuthScreen() {
               />
             </View>
 
-            <Text style={{ color: COLORS.dim, fontSize: 12, marginTop: 12 }}>
+            <Text style={{ color: UI.textDim, fontSize: 12, marginTop: 12, textAlign: "left" }}>
               Dica: se ficar “sem dados”, verifique as env vars do Supabase no deploy.
             </Text>
           </View>

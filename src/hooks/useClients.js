@@ -1,12 +1,56 @@
 // src/hooks/useClients.js
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "../services/supabase";
 import {
   CLIENTS_TABLE,
   STORAGE_CLIENTS_CACHE_PREFIX,
   PROVIDERS,
+  providerRetention,
 } from "../constants/appConstants";
+
+/** recalcula totalSold / toPay / transferred a partir das vendas */
+function recalcClientAggregates(clientsArr, salesArr) {
+  const byId = new Map();
+  (clientsArr || []).forEach((c) => {
+    byId.set(c.id, { ...c, totalSoldCents: 0, toPayCents: 0, transferredCents: 0 });
+  });
+
+  (salesArr || []).forEach((s) => {
+    if (!s?.clientId) return;
+    const c = byId.get(s.clientId);
+    if (!c) return;
+
+    const faceCents = s.faceCents || 0;
+    const feeCents = Math.round(faceCents * (s.salePct || 0));
+    const payoutCents = Math.max(0, faceCents - feeCents);
+
+    c.totalSoldCents += faceCents;
+
+    if (s.paid) c.transferredCents += s.paidAmountCents || 0;
+    else c.toPayCents += payoutCents;
+
+    byId.set(c.id, c);
+  });
+
+  return Array.from(byId.values());
+}
+
+const mapRowToClient = (r) => ({
+  id: r.id,
+  createdBy: r.created_by,
+  name: r.name || "",
+  phone: r.phone || "",
+  cpf: r.cpf || "",
+  pixType: r.pix_type || "cpf",
+  pixKey: r.pix_key || "",
+  defaultProviderId: r.default_provider_id || PROVIDERS[0].id,
+  createdAt: r.created_at || new Date().toISOString(),
+  totalSoldCents: 0,
+  toPayCents: 0,
+  transferredCents: 0,
+  pendingSync: false,
+});
 
 export function useClients(userId, sales) {
   const [clients, setClients] = useState([]);
@@ -70,7 +114,7 @@ export function useClients(userId, sales) {
 
       if (error) throw error;
 
-      const remote = (data || []).map((r) => mapRowToClient(r, PROVIDERS[0].id));
+      const remote = (data || []).map(mapRowToClient);
 
       let local = [];
       try {

@@ -13,15 +13,18 @@ export function useAuthSession() {
   useEffect(() => {
     let sub;
     (async () => {
-      const { data } = await supabase.auth.getSession();
-      setSession(data?.session ?? null);
+      try {
+        const { data } = await supabase.auth.getSession();
+        setSession(data?.session ?? null);
 
-      const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
-        setSession(newSession);
-      });
-      sub = listener?.subscription;
+        const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
+          setSession(newSession);
+        });
 
-      setAuthChecked(true);
+        sub = listener?.subscription;
+      } finally {
+        setAuthChecked(true);
+      }
     })();
 
     return () => sub?.unsubscribe?.();
@@ -35,7 +38,11 @@ export function useAuthSession() {
           return;
         }
 
-        const { data, error } = await supabase.from(PROFILE_TABLE).select("role").eq("id", user.id).single();
+        const { data, error } = await supabase
+          .from(PROFILE_TABLE)
+          .select("role")
+          .eq("id", user.id)
+          .single();
 
         if (error || !data?.role) {
           try {
@@ -53,17 +60,12 @@ export function useAuthSession() {
   }, [user?.id]);
 
   const logout = async () => {
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut();
+    } catch {}
     setSession(null);
     setRole("user");
   };
 
-  return {
-    authChecked,
-    session,
-    setSession,
-    user,
-    role,
-    logout,
-  };
+  return { authChecked, session, setSession, user, role, logout };
 }

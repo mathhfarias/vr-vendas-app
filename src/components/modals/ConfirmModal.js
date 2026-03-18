@@ -1,57 +1,59 @@
 // src/components/modals/ConfirmModal.js
-
 import React from "react";
 import { Modal, Pressable, Text, View } from "react-native";
 import { APP_COLORS } from "../../constants/appConstants";
-import { DangerButton, SecondaryButton } from "../ui/Buttons";
+import ModalCard from "../ui/ModalCard";
+import { SecondaryButton, DangerButton, PrimaryButton } from "../ui/Buttons";
 
 export default function ConfirmModal({
   visible,
+  onClose,
+  onConfirm,
   title = "Confirmar",
-  message = "Deseja continuar?",
+  message = "Tem certeza?",
+  detailLine = "",
   confirmText = "Confirmar",
   cancelText = "Cancelar",
-  onConfirm,
-  onCancel,
+  variant = "danger", // "danger" | "primary"
 }) {
+  const ConfirmBtn = variant === "primary" ? PrimaryButton : DangerButton;
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <View
+    <Modal visible={!!visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable
+        onPress={onClose}
         style={{
           flex: 1,
-          backgroundColor: APP_COLORS.overlay,
-          justifyContent: "center",
+          backgroundColor: "rgba(0,0,0,0.55)",
           padding: 16,
+          justifyContent: "center",
+          alignItems: "center",
         }}
       >
-        <Pressable
-          onPress={onCancel}
-          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-        />
+        {/* container centralizado */}
+        <Pressable onPress={() => {}} style={{ width: "100%", alignItems: "center" }}>
+          <ModalCard>
+            <Text style={{ color: "#fff", fontWeight: "900", fontSize: 16, textAlign: "left" }}>
+              {title}
+            </Text>
 
-        <View
-          style={{
-            backgroundColor: APP_COLORS.panel,
-            borderWidth: 1,
-            borderColor: APP_COLORS.border,
-            borderRadius: 14,
-            padding: 14,
-          }}
-        >
-          <Text style={{ color: APP_COLORS.text, fontSize: 17, fontWeight: "800" }}>
-            {title}
-          </Text>
+            <Text style={{ color: APP_COLORS.textSoft, marginTop: 8, lineHeight: 18, textAlign: "left" }}>
+              {message}
+            </Text>
 
-          <Text style={{ color: APP_COLORS.textSoft, marginTop: 8, lineHeight: 20 }}>
-            {message}
-          </Text>
+            {!!detailLine && (
+              <Text style={{ color: APP_COLORS.text, marginTop: 10, fontWeight: "900", textAlign: "left" }}>
+                {detailLine}
+              </Text>
+            )}
 
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 14 }}>
-            <SecondaryButton title={cancelText} onPress={onCancel} style={{ flex: 1 }} />
-            <DangerButton title={confirmText} onPress={onConfirm} style={{ flex: 1 }} />
-          </View>
-        </View>
-      </View>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 16, justifyContent: "flex-end" }}>
+              <SecondaryButton title={cancelText} onPress={onClose} style={{ minWidth: 120 }} />
+              <ConfirmBtn title={confirmText} onPress={onConfirm} style={{ minWidth: 120 }} />
+            </View>
+          </ModalCard>
+        </Pressable>
+      </Pressable>
     </Modal>
   );
 }
