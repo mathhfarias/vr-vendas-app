@@ -36,7 +36,7 @@ export function easterSunday(year) {
   const k = c % 4;
   const l = (32 + 2 * e + 2 * i - h - k) % 7;
   const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const month = Math.floor((h + l - 7 * m + 114) / 31); // 3=Mar, 4=Apr
   const day = ((h + l - 7 * m + 114) % 31) + 1;
   return new Date(year, month - 1, day, 0, 0, 0);
 }
@@ -80,7 +80,7 @@ export function buildHolidaySetSP(year) {
 
 export function nextBusinessDay(date, holidaySet) {
   let d = startOfDay(new Date(date));
-  while (isWeekend(d) || holidaySet.has(dateKey(d))) {
+  while (isWeekend(d) || isHolidayBR(d, { includeMoveable, localHolidays })) {
     d.setDate(d.getDate() + 1);
   }
   return d;

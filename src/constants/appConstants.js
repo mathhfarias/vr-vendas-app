@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 // src/constants/appConstants.js
 
 export const APP_COLORS = {
@@ -5,6 +6,12 @@ export const APP_COLORS = {
   bg2: "#0f172a",
   panel: "#121a2a",
   panel2: "#0e1626",
+=======
+export const UI = {
+  bg: "#0B1220",
+  bg2: "#0f172a",
+  panel: "#121a2a",
+>>>>>>> fb749456ed18be615664b4760916e182600e9f14
   panelAlt: "#0b1220",
   border: "#1f2a44",
   borderSoft: "#28334d",
