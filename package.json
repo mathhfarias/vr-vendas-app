@@ -1,12 +1,15 @@
 {
-  "name": "Vr-Vendas",
-  "version": "1.0.0",
+  "name": "vr-vendas",
+  "version": "1.4.0",
   "main": "index.js",
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "build": "expo export --platform web",
+    "deploy:check": "npm run build",
+    "dev": "expo start --web"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -27,7 +30,6 @@
   "private": true,
   "devDependencies": {
     "@types/react": "^19.2.2",
-    "@types/react-native": "^0.73.0",
     "baseline-browser-mapping": "^2.10.0",
     "typescript": "^5.9.3"
   }
