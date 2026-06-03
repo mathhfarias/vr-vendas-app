@@ -68,6 +68,7 @@ const TABS = [
   { key: "calendar", icon: "📅", label: "Recebíveis" },
   { key: "summary", icon: "📊", label: "Resumo" },
   { key: "machines", icon: "💳", label: "Máquinas" },
+  { key: "account", icon: "⚙️", label: "Conta" },
 ];
 
 const MONTHS = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
@@ -78,6 +79,31 @@ function alertBox(title, message) {
     return;
   }
   Alert.alert(title, message);
+}
+
+function getPasswordRecoveryRedirectUrl() {
+  if (Platform.OS === "web" && typeof window !== "undefined" && window.location?.origin) {
+    return window.location.origin;
+  }
+  return undefined;
+}
+
+function isPasswordRecoveryUrl() {
+  if (Platform.OS !== "web" || typeof window === "undefined") return false;
+  const href = String(window.location.href || "").toLowerCase();
+  return href.includes("type=recovery") || href.includes("/recovery") || href.includes("password_recovery");
+}
+
+function clearPasswordRecoveryUrl() {
+  if (Platform.OS !== "web" || typeof window === "undefined" || !window.history?.replaceState) return;
+  window.history.replaceState({}, document?.title || "VR Vendas", window.location.origin + window.location.pathname);
+}
+
+async function sendPasswordRecoveryEmail(email) {
+  const options = {};
+  const redirectTo = getPasswordRecoveryRedirectUrl();
+  if (redirectTo) options.redirectTo = redirectTo;
+  return supabase.auth.resetPasswordForEmail(email, Object.keys(options).length ? options : undefined);
 }
 
 function newId() {
@@ -851,10 +877,10 @@ function AuthScreen() {
     const cleanEmail = normalizeEmail(email);
     if (!cleanEmail) return alertBox("Atenção", "Informe o e-mail para recuperar a senha.");
     setLoading(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
+    const { error } = await sendPasswordRecoveryEmail(cleanEmail);
     setLoading(false);
     if (error) return alertBox("Erro", error.message);
-    alertBox("E-mail enviado", "Se este e-mail existir, o Supabase enviará as instruções de recuperação.");
+    alertBox("E-mail enviado", "Se este e-mail existir, enviamos um link de recuperação. Verifique a caixa de entrada e o spam.");
   };
 
   return (
@@ -899,6 +925,140 @@ function AuthScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+function PasswordRecoveryScreen({ onDone }) {
+  const [password, setPassword] = useState("");
+  const [password2, setPassword2] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const savePassword = async () => {
+    if (password.length < 6) return alertBox("Atenção", "A nova senha precisa ter no mínimo 6 caracteres.");
+    if (password !== password2) return alertBox("Atenção", "As senhas não conferem.");
+
+    setLoading(true);
+    const { error } = await supabase.auth.updateUser({ password });
+    setLoading(false);
+
+    if (error) return alertBox("Erro ao alterar senha", error.message);
+    alertBox("Senha alterada", "Sua senha foi atualizada com sucesso. Você já pode continuar usando o VR-VENDAS.");
+    onDone?.();
+  };
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: UI.bg }}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 18 }}>
+          <View style={{ maxWidth: 520, width: "100%", alignSelf: "center" }}>
+            <Card>
+              <Text style={{ color: UI.text, fontSize: 26, fontWeight: "900" }}>Criar nova senha</Text>
+              <Text style={{ color: UI.muted, marginTop: 6, marginBottom: 16 }}>
+                Digite sua nova senha para concluir a recuperação do acesso.
+              </Text>
+              <Field label="Nova senha" value={password} onChangeText={setPassword} placeholder="••••••••" secureTextEntry />
+              <Field label="Confirmar nova senha" value={password2} onChangeText={setPassword2} placeholder="••••••••" secureTextEntry />
+              <AppButton title={loading ? "Salvando..." : "Salvar nova senha"} onPress={savePassword} disabled={loading} />
+              <View style={{ marginTop: 10 }}>
+                <AppButton variant="secondary" title="Voltar para o sistema" onPress={onDone} disabled={loading} />
+              </View>
+            </Card>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+function ChangePasswordModal({ visible, onClose, onChanged }) {
+  const [password, setPassword] = useState("");
+  const [password2, setPassword2] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!visible) {
+      setPassword("");
+      setPassword2("");
+      setLoading(false);
+    }
+  }, [visible]);
+
+  const savePassword = async () => {
+    if (password.length < 6) return alertBox("Atenção", "A nova senha precisa ter no mínimo 6 caracteres.");
+    if (password !== password2) return alertBox("Atenção", "As senhas não conferem.");
+
+    setLoading(true);
+    const { error } = await supabase.auth.updateUser({ password });
+    setLoading(false);
+
+    if (error) return alertBox("Erro ao alterar senha", error.message);
+    onChanged?.();
+    onClose?.();
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.58)", justifyContent: "center", padding: 18 }}>
+        <View style={{ backgroundColor: UI.panel, borderColor: UI.border, borderWidth: 1, borderRadius: 18, padding: 16, maxWidth: 520, width: "100%", alignSelf: "center" }}>
+          <Text style={{ color: UI.text, fontSize: 20, fontWeight: "900" }}>Trocar minha senha</Text>
+          <Text style={{ color: UI.muted, marginTop: 6, marginBottom: 14 }}>Informe uma nova senha para o seu login.</Text>
+          <Field label="Nova senha" value={password} onChangeText={setPassword} placeholder="••••••••" secureTextEntry />
+          <Field label="Confirmar nova senha" value={password2} onChangeText={setPassword2} placeholder="••••••••" secureTextEntry />
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
+            <AppButton title="Cancelar" variant="secondary" onPress={onClose} disabled={loading} style={{ flex: 1 }} />
+            <AppButton title={loading ? "Salvando..." : "Salvar"} onPress={savePassword} disabled={loading} style={{ flex: 1 }} />
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function AccountScreen({ user, onLogout, onPasswordChanged }) {
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [sendingRecovery, setSendingRecovery] = useState(false);
+
+  const sendRecoveryToCurrentUser = async () => {
+    const cleanEmail = normalizeEmail(user?.email);
+    if (!cleanEmail) return alertBox("Atenção", "Não encontramos o e-mail do usuário logado.");
+    setSendingRecovery(true);
+    const { error } = await sendPasswordRecoveryEmail(cleanEmail);
+    setSendingRecovery(false);
+    if (error) return alertBox("Erro ao enviar recuperação", error.message);
+    alertBox("E-mail enviado", "Enviamos um link de recuperação para o seu e-mail. Verifique a caixa de entrada e o spam.");
+  };
+
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingBottom: 24 }}>
+      <Card title="Minha conta" subtitle="Gerencie o acesso sem precisar excluir usuários do Supabase.">
+        <Text style={{ color: UI.text, fontWeight: "900", marginTop: 8 }}>{user?.email || "Usuário logado"}</Text>
+        <Text style={{ color: UI.dim, marginTop: 6, lineHeight: 20 }}>
+          Para preservar clientes, vendas e histórico financeiro, prefira trocar ou recuperar senha em vez de excluir usuários do Auth.
+        </Text>
+        <View style={{ marginTop: 14, gap: 10 }}>
+          <AppButton title="Trocar minha senha" onPress={() => setChangePasswordOpen(true)} />
+          <AppButton
+            title={sendingRecovery ? "Enviando..." : "Enviar recuperação para meu e-mail"}
+            variant="secondary"
+            onPress={sendRecoveryToCurrentUser}
+            disabled={sendingRecovery}
+          />
+          <AppButton title="Sair da conta" variant="danger" onPress={onLogout} />
+        </View>
+      </Card>
+
+      <Card title="Próxima evolução" style={{ marginTop: 12 }}>
+        <Text style={{ color: UI.muted, lineHeight: 20 }}>
+          Esta versão já deixa pronto o fluxo de senha. Depois podemos evoluir para painel administrativo com usuário ativo/inativo, permissões e dados da equipe.
+        </Text>
+      </Card>
+
+      <ChangePasswordModal
+        visible={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+        onChanged={onPasswordChanged}
+      />
+    </ScrollView>
   );
 }
 
@@ -2217,6 +2377,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [syncError, setSyncError] = useState("");
   const [toast, setToast] = useState({ message: "", type: "info" });
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(() => isPasswordRecoveryUrl());
 
   const user = session?.user || null;
 
@@ -2225,15 +2386,25 @@ export default function App() {
     setTimeout(() => setToast({ message: "", type: "info" }), 2400);
   }, []);
 
+  const finishPasswordRecovery = useCallback(() => {
+    clearPasswordRecoveryUrl();
+    setPasswordRecoveryMode(false);
+    showToast("Senha atualizada com sucesso.", "success");
+  }, [showToast]);
+
   useEffect(() => {
     let mounted = true;
     let subscription;
     (async () => {
       try {
         const { data } = await supabase.auth.getSession();
-        if (mounted) setSession(data?.session || null);
-        const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
+        if (mounted) {
+          setSession(data?.session || null);
+          if (isPasswordRecoveryUrl()) setPasswordRecoveryMode(true);
+        }
+        const { data: listener } = supabase.auth.onAuthStateChange((event, newSession) => {
           setSession(newSession || null);
+          if (event === "PASSWORD_RECOVERY") setPasswordRecoveryMode(true);
         });
         subscription = listener?.subscription;
       } finally {
@@ -2609,6 +2780,9 @@ export default function App() {
     if (tab === "machines") {
       return <MachinesScreen machines={machines} sales={sales} onCreateMachine={createMachine} onUpdateMachine={updateMachine} loading={loading} />;
     }
+    if (tab === "account") {
+      return <AccountScreen user={user} onLogout={logout} onPasswordChanged={() => showToast("Senha alterada com sucesso.", "success")} />;
+    }
     return (
       <SaleScreen
         clients={clients}
@@ -2620,7 +2794,7 @@ export default function App() {
         loading={loading}
       />
     );
-  }, [clients, createClient, createMachine, createSale, deleteSale, loading, machines, markPaid, sales, tab, updateClient, updateMachine, updateSale]);
+  }, [clients, createClient, createMachine, createSale, deleteSale, loading, logout, machines, markPaid, sales, showToast, tab, updateClient, updateMachine, updateSale, user]);
 
   if (!authChecked) {
     return (
@@ -2630,6 +2804,8 @@ export default function App() {
       </SafeAreaView>
     );
   }
+
+  if (passwordRecoveryMode && user) return <PasswordRecoveryScreen onDone={finishPasswordRecovery} />;
 
   if (!user) return <AuthScreen />;
 
