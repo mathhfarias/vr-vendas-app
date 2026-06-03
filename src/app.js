@@ -129,6 +129,118 @@ function onlyDigits(value) {
   return String(value || "").replace(/\D/g, "");
 }
 
+function normalizeCpf(value) {
+  return onlyDigits(value).slice(0, 11);
+}
+
+function formatCpfBR(value) {
+  const d = normalizeCpf(value);
+  if (!d) return "";
+  const p1 = d.slice(0, 3);
+  const p2 = d.slice(3, 6);
+  const p3 = d.slice(6, 9);
+  const p4 = d.slice(9, 11);
+  let out = p1;
+  if (p2) out += `.${p2}`;
+  if (p3) out += `.${p3}`;
+  if (p4) out += `-${p4}`;
+  return out;
+}
+
+function normalizeCnpj(value) {
+  return onlyDigits(value).slice(0, 14);
+}
+
+function formatCnpjBR(value) {
+  const d = normalizeCnpj(value);
+  if (!d) return "";
+  const p1 = d.slice(0, 2);
+  const p2 = d.slice(2, 5);
+  const p3 = d.slice(5, 8);
+  const p4 = d.slice(8, 12);
+  const p5 = d.slice(12, 14);
+  let out = p1;
+  if (p2) out += `.${p2}`;
+  if (p3) out += `.${p3}`;
+  if (p4) out += `/${p4}`;
+  if (p5) out += `-${p5}`;
+  return out;
+}
+
+function normalizePhoneBR(value) {
+  let d = onlyDigits(value);
+  if (d.startsWith("55")) d = d.slice(2);
+  d = d.slice(0, 11);
+  return d ? `+55${d}` : "";
+}
+
+function formatPhoneBR(value) {
+  let d = onlyDigits(value);
+  if (d.startsWith("55")) d = d.slice(2);
+  d = d.slice(0, 11);
+  if (!d) return "";
+  const ddd = d.slice(0, 2);
+  const local = d.slice(2);
+  let out = "+55";
+  if (ddd) out += ` (${ddd}`;
+  if (ddd.length === 2) out += ")";
+  if (local) out += ` ${local.length > 5 ? `${local.slice(0, 5)}-${local.slice(5)}` : local}`;
+  return out;
+}
+
+function formatDocument(value) {
+  const d = onlyDigits(value);
+  if (d.length <= 11) return formatCpfBR(d);
+  return formatCnpjBR(d);
+}
+
+function normalizePixKeyByType(pixType, value) {
+  const type = String(pixType || "cpf");
+  if (type === "cpf") return normalizeCpf(value);
+  if (type === "cnpj") return normalizeCnpj(value);
+  if (type === "phone") return normalizePhoneBR(value);
+  if (type === "email") return normalizeEmail(value);
+  return normalizeText(value);
+}
+
+function formatPixKeyByType(pixType, value) {
+  const type = String(pixType || "cpf");
+  if (type === "cpf") return formatCpfBR(value);
+  if (type === "cnpj") return formatCnpjBR(value);
+  if (type === "phone") return formatPhoneBR(value);
+  if (type === "email") return normalizeEmail(value);
+  return normalizeText(value);
+}
+
+function pixPlaceholderByType(pixType) {
+  const type = String(pixType || "cpf");
+  if (type === "cpf") return "000.000.000-00";
+  if (type === "cnpj") return "00.000.000/0000-00";
+  if (type === "phone") return "+55 (11) 99999-9999";
+  if (type === "email") return "email@dominio.com";
+  return "Chave aleatória ou código PIX";
+}
+
+function pixKeyboardByType(pixType) {
+  const type = String(pixType || "cpf");
+  if (type === "email") return Platform.OS === "web" ? "default" : "email-address";
+  if (type === "phone") return "phone-pad";
+  if (type === "cpf" || type === "cnpj") return "numeric";
+  return "default";
+}
+
+function displayClientPhone(client) {
+  return formatPhoneBR(client?.phone);
+}
+
+function displayClientCpf(client) {
+  return formatDocument(client?.cpf);
+}
+
+function displayClientPix(client) {
+  return formatPixKeyByType(client?.pixType, client?.pixKey);
+}
+
 function moneyTextToCents(value) {
   const digits = onlyDigits(value);
   if (!digits) return 0;
@@ -592,14 +704,19 @@ function buildSalesCsv(sales) {
   return [header, ...rows].map((row) => row.map(csvEscape).join(";")).join("\n");
 }
 
-function buildSaleNote(sale) {
+function buildSaleNote(sale, client) {
   const numbers = saleNumbers(sale);
   const provider = providerById(sale.providerId);
   const providerNet = Math.max(0, numbers.gross - numbers.retentionFee);
   const profit = Math.max(0, providerNet - numbers.payout);
+  const pixKey = displayClientPix(client);
+  const phone = displayClientPhone(client);
+  const extraLines = [];
+  if (pixKey) extraLines.push(`*Chave Pix:* ${pixKey}`);
+  if (phone) extraLines.push(`*Telefone:* ${phone}`);
   return [
     `*Venda – ${noteMonthLabel(sale.dateISO)}*`,
-    `*Cliente:* ${sale.clientName || "Cliente não informado"}`,
+    `*Cliente:* ${sale.clientName || client?.name || "Cliente não informado"}`,
     `*Data:* ${new Date(sale.dateISO || new Date()).toLocaleDateString("pt-BR")}`,
     `VA: ${centsToMoney(sale.vaCents || 0)}`,
     `VR: ${centsToMoney(sale.vrCents || 0)}`,
@@ -610,6 +727,7 @@ function buildSaleNote(sale) {
     `Pagar ao cliente: ${centsToMoney(numbers.payout)}`,
     `Lucro: ${centsToMoney(profit)}`,
     `Provedor: ${provider.name}`,
+    ...extraLines,
   ].join("\n");
 }
 
@@ -667,7 +785,7 @@ function AppButton({ title, onPress, variant = "primary", disabled = false, styl
   );
 }
 
-function Field({ label, value, onChangeText, placeholder, keyboardType = "default", secureTextEntry = false, multiline = false }) {
+function Field({ label, value, onChangeText, placeholder, keyboardType = "default", secureTextEntry = false, multiline = false, maxLength, autoCapitalize, autoCorrect, textContentType }) {
   return (
     <View style={{ marginBottom: 10 }}>
       {!!label && <Text style={{ color: UI.muted, fontWeight: "800", marginBottom: 6 }}>{label}</Text>}
@@ -679,6 +797,10 @@ function Field({ label, value, onChangeText, placeholder, keyboardType = "defaul
         keyboardType={keyboardType}
         secureTextEntry={secureTextEntry}
         multiline={multiline}
+        maxLength={maxLength}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={autoCorrect}
+        textContentType={textContentType}
         style={{
           minHeight: multiline ? 82 : 46,
           borderRadius: 12,
@@ -1181,7 +1303,7 @@ function SaleScreen({ clients, machines, sales, onCreateClient, onCreateSale, se
               options={activeClients.map((c) => ({
                 label: c.name,
                 value: c.id,
-                description: [c.phone, c.cpf, c.defaultProviderId ? `Padrão: ${providerById(c.defaultProviderId).name}` : ""].filter(Boolean).join(" • "),
+                description: [displayClientPhone(c), displayClientCpf(c), c.defaultProviderId ? `Padrão: ${providerById(c.defaultProviderId).name}` : ""].filter(Boolean).join(" • "),
               }))}
             />
             {activeClients.length === 0 && (
@@ -1191,8 +1313,8 @@ function SaleScreen({ clients, machines, sales, onCreateClient, onCreateSale, se
         ) : (
           <>
             <Field label="Nome do cliente" value={newClientName} onChangeText={setNewClientName} placeholder="Ex.: João Silva" />
-            <Field label="Telefone" value={newClientPhone} onChangeText={setNewClientPhone} placeholder="Ex.: (11) 99999-9999" keyboardType="phone-pad" />
-            <Field label="CPF / Documento" value={newClientCpf} onChangeText={setNewClientCpf} placeholder="Opcional" keyboardType="numeric" />
+            <Field label="Telefone" value={newClientPhone} onChangeText={(text) => setNewClientPhone(formatPhoneBR(text))} placeholder="+55 (11) 99999-9999" keyboardType="phone-pad" maxLength={19} />
+            <Field label="CPF" value={newClientCpf} onChangeText={(text) => setNewClientCpf(formatCpfBR(text))} placeholder="000.000.000-00" keyboardType="numeric" maxLength={14} />
             <SelectField
               label="Provedor / bandeira padrão do cliente"
               value={newClientProviderId}
@@ -1291,10 +1413,11 @@ function ClientEditModal({ client, visible, onClose, onSave, loading }) {
   useEffect(() => {
     if (!client) return;
     setName(client.name || "");
-    setPhone(client.phone || "");
-    setCpf(client.cpf || "");
-    setPixType(client.pixType || "cpf");
-    setPixKey(client.pixKey || "");
+    setPhone(formatPhoneBR(client.phone));
+    setCpf(formatCpfBR(client.cpf));
+    const nextPixType = client.pixType || "cpf";
+    setPixType(nextPixType);
+    setPixKey(formatPixKeyByType(nextPixType, client.pixKey));
     setDefaultProviderId(client.defaultProviderId || "vrb");
     setNotes(client.notes || "");
   }, [client]);
@@ -1323,8 +1446,8 @@ function ClientEditModal({ client, visible, onClose, onSave, loading }) {
           </View>
           <ScrollView contentContainerStyle={{ padding: 14 }}>
             <Field label="Nome" value={name} onChangeText={setName} placeholder="Nome do cliente" />
-            <Field label="Telefone" value={phone} onChangeText={setPhone} placeholder="(11) 99999-9999" keyboardType="phone-pad" />
-            <Field label="CPF / Documento" value={cpf} onChangeText={setCpf} placeholder="Opcional" keyboardType="numeric" />
+            <Field label="Telefone" value={phone} onChangeText={(text) => setPhone(formatPhoneBR(text))} placeholder="+55 (11) 99999-9999" keyboardType="phone-pad" maxLength={19} />
+            <Field label="CPF" value={cpf} onChangeText={(text) => setCpf(formatCpfBR(text))} placeholder="000.000.000-00" keyboardType="numeric" maxLength={14} />
             <SelectField
               label="Tipo de chave PIX"
               value={pixType}
@@ -1337,7 +1460,7 @@ function ClientEditModal({ client, visible, onClose, onSave, loading }) {
                 { label: "Aleatória", value: "random" },
               ]}
             />
-            <Field label="Chave PIX" value={pixKey} onChangeText={setPixKey} placeholder="Opcional" />
+            <Field label="Chave PIX" value={pixKey} onChangeText={(text) => setPixKey(formatPixKeyByType(pixType, text))} placeholder={pixPlaceholderByType(pixType)} keyboardType={pixKeyboardByType(pixType)} />
             <SelectField
               label="Provedor / bandeira padrão"
               value={defaultProviderId}
@@ -1448,7 +1571,7 @@ function SaleEditModal({ sale, clients, machines, visible, onClose, onSave, load
               value={clientId}
               onChange={(v) => setClientId(String(v))}
               placeholder="Selecione um cliente"
-              options={clients.map((c) => ({ label: c.name, value: c.id, description: [c.phone, c.cpf, c.defaultProviderId ? `Padrão: ${providerById(c.defaultProviderId).name}` : ""].filter(Boolean).join(" • ") }))}
+              options={clients.map((c) => ({ label: c.name, value: c.id, description: [displayClientPhone(c), displayClientCpf(c), c.defaultProviderId ? `Padrão: ${providerById(c.defaultProviderId).name}` : ""].filter(Boolean).join(" • ") }))}
             />
             <SelectField
               label="Maquininha"
@@ -1519,7 +1642,7 @@ function ClientsScreen({ clients, sales, onCreateClient, onUpdateClient, loading
   const filtered = useMemo(() => {
     const q = normalizeText(query).toLowerCase();
     if (!q) return clients;
-    return clients.filter((c) => [c.name, c.phone, c.cpf, c.pixKey, providerById(c.defaultProviderId).name, c.notes].join(" ").toLowerCase().includes(q));
+    return clients.filter((c) => [c.name, c.phone, displayClientPhone(c), c.cpf, displayClientCpf(c), c.pixKey, displayClientPix(c), providerById(c.defaultProviderId).name, c.notes].join(" ").toLowerCase().includes(q));
   }, [clients, query]);
 
   const submit = async () => {
@@ -1543,6 +1666,16 @@ function ClientsScreen({ clients, sales, onCreateClient, onUpdateClient, loading
     }
   };
 
+  const copyPix = async (client) => {
+    const pix = displayClientPix(client);
+    if (!pix) return alertBox("Pix não cadastrado", "Este cliente ainda não possui chave Pix cadastrada.");
+    try {
+      const copied = await copyTextToClipboard(pix);
+      if (copied) return alertBox("Pix copiado", `Chave Pix de ${client.name} copiada.`);
+    } catch {}
+    alertBox("Chave Pix", pix);
+  };
+
   return (
     <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 40 }}>
       <Text style={{ color: UI.text, fontSize: 24, fontWeight: "900", marginBottom: 4 }}>Clientes</Text>
@@ -1559,8 +1692,8 @@ function ClientsScreen({ clients, sales, onCreateClient, onUpdateClient, loading
       <Card style={{ marginBottom: 12 }}>
         <Text style={{ color: UI.text, fontWeight: "900", fontSize: 16, marginBottom: 10 }}>Novo cliente</Text>
         <Field label="Nome" value={name} onChangeText={setName} placeholder="Nome do cliente" />
-        <Field label="Telefone" value={phone} onChangeText={setPhone} placeholder="(11) 99999-9999" keyboardType="phone-pad" />
-        <Field label="CPF / Documento" value={cpf} onChangeText={setCpf} placeholder="Opcional" keyboardType="numeric" />
+        <Field label="Telefone" value={phone} onChangeText={(text) => setPhone(formatPhoneBR(text))} placeholder="+55 (11) 99999-9999" keyboardType="phone-pad" maxLength={19} />
+        <Field label="CPF" value={cpf} onChangeText={(text) => setCpf(formatCpfBR(text))} placeholder="000.000.000-00" keyboardType="numeric" maxLength={14} />
         <SelectField
           label="Tipo de chave PIX"
           value={pixType}
@@ -1573,7 +1706,7 @@ function ClientsScreen({ clients, sales, onCreateClient, onUpdateClient, loading
             { label: "Aleatória", value: "random" },
           ]}
         />
-        <Field label="Chave PIX" value={pixKey} onChangeText={setPixKey} placeholder="Opcional" />
+        <Field label="Chave PIX" value={pixKey} onChangeText={(text) => setPixKey(formatPixKeyByType(pixType, text))} placeholder={pixPlaceholderByType(pixType)} keyboardType={pixKeyboardByType(pixType)} />
         <SelectField
           label="Provedor / bandeira padrão"
           value={defaultProviderId}
@@ -1596,9 +1729,9 @@ function ClientsScreen({ clients, sales, onCreateClient, onUpdateClient, loading
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: UI.text, fontWeight: "900", fontSize: 16 }}>{c.name}</Text>
-                  {!!c.phone && <Text style={{ color: UI.muted, marginTop: 2 }}>Tel.: {c.phone}</Text>}
-                  {!!c.cpf && <Text style={{ color: UI.muted, marginTop: 2 }}>CPF/Doc.: {c.cpf}</Text>}
-                  {!!c.pixKey && <Text style={{ color: UI.dim, marginTop: 2 }}>PIX: {c.pixKey}</Text>}
+                  {!!displayClientPhone(c) && <Text style={{ color: UI.muted, marginTop: 2 }}>Tel.: {displayClientPhone(c)}</Text>}
+                  {!!displayClientCpf(c) && <Text style={{ color: UI.muted, marginTop: 2 }}>CPF: {displayClientCpf(c)}</Text>}
+                  {!!displayClientPix(c) && <Text style={{ color: UI.dim, marginTop: 2 }}>PIX: {displayClientPix(c)}</Text>}
                   {!!c.defaultProviderId && <Text style={{ color: UI.dim, marginTop: 2 }}>Provedor padrão: {providerById(c.defaultProviderId).name}</Text>}
                 </View>
                 <Pill text={c.active ? "Ativo" : "Inativo"} tone={c.active ? "success" : "danger"} />
@@ -1609,6 +1742,13 @@ function ClientsScreen({ clients, sales, onCreateClient, onUpdateClient, loading
                 <Text style={{ color: UI.warning, fontWeight: "800" }}>Pendente: {centsToMoney(ag.pending)}</Text>
               </View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 10, marginHorizontal: -4 }}>
+                <View style={{ width: "50%", padding: 4 }}>
+                  <AppButton
+                    title="Copiar Pix"
+                    variant="secondary"
+                    onPress={() => copyPix(c)}
+                  />
+                </View>
                 <View style={{ width: "50%", padding: 4 }}>
                   <AppButton
                     title="Editar cliente"
@@ -1690,12 +1830,24 @@ function SalesScreen({ sales, clients, machines, onUpdateSale, onMarkPaid, onDel
   };
 
   const generateNote = async (sale) => {
-    const note = buildSaleNote(sale);
+    const client = clients.find((c) => c.id === sale.clientId) || null;
+    const note = buildSaleNote(sale, client);
     try {
       const copied = await copyTextToClipboard(note);
       if (copied) return alertBox("Nota copiada", "A nota da venda foi copiada para a área de transferência.");
     } catch {}
     alertBox("Nota da venda", note);
+  };
+
+  const copySalePix = async (sale) => {
+    const client = clients.find((c) => c.id === sale.clientId) || null;
+    const pix = displayClientPix(client);
+    if (!pix) return alertBox("Pix não cadastrado", "O cliente desta venda não possui chave Pix cadastrada.");
+    try {
+      const copied = await copyTextToClipboard(pix);
+      if (copied) return alertBox("Pix copiado", `Chave Pix de ${client?.name || sale.clientName} copiada.`);
+    } catch {}
+    alertBox("Chave Pix", pix);
   };
 
   return (
@@ -1774,6 +1926,9 @@ function SalesScreen({ sales, clients, machines, onUpdateSale, onMarkPaid, onDel
               <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 12, marginHorizontal: -4 }}>
                 <View style={{ width: "50%", padding: 4 }}>
                   <AppButton title="Gerar nota" variant="secondary" onPress={() => generateNote(s)} />
+                </View>
+                <View style={{ width: "50%", padding: 4 }}>
+                  <AppButton title="Copiar Pix" variant="secondary" onPress={() => copySalePix(s)} />
                 </View>
                 <View style={{ width: "50%", padding: 4 }}>
                   <AppButton title="Editar" variant="secondary" onPress={() => setEditingSale(s)} />
@@ -2529,15 +2684,15 @@ export default function App() {
     async ({ name, phone, cpf, pixType = "cpf", pixKey = "", defaultProviderId = "vrb", notes = "" }) => {
       if (!user?.id) throw new Error("Usuário não autenticado.");
       const cleanName = normalizeText(name);
-      const cleanPhone = normalizeText(phone);
-      const cleanCpf = normalizeText(cpf);
+      const cleanPhone = normalizePhoneBR(phone);
+      const cleanCpf = normalizeCpf(cpf);
 
       if (!cleanName) throw new Error("Informe o nome do cliente.");
-      if (cleanPhone && clients.some((c) => c.phone === cleanPhone && c.active !== false)) {
+      if (cleanPhone && clients.some((c) => normalizePhoneBR(c.phone) === cleanPhone && c.active !== false)) {
         throw new Error("Já existe um cliente ativo com este telefone.");
       }
-      if (cleanCpf && clients.some((c) => c.cpf === cleanCpf && c.active !== false)) {
-        throw new Error("Já existe um cliente ativo com este CPF/documento.");
+      if (cleanCpf && clients.some((c) => normalizeCpf(c.cpf) === cleanCpf && c.active !== false)) {
+        throw new Error("Já existe um cliente ativo com este CPF.");
       }
 
       const row = {
@@ -2548,7 +2703,7 @@ export default function App() {
         phone: cleanPhone,
         cpf: cleanCpf,
         pix_type: pixType || "cpf",
-        pix_key: normalizeText(pixKey),
+        pix_key: normalizePixKeyByType(pixType, pixKey || (pixType === "cpf" ? cleanCpf : pixType === "phone" ? cleanPhone : "")),
         default_provider_id: defaultProviderId || "vrb",
         notes: normalizeText(notes),
         active: true,
@@ -2570,10 +2725,16 @@ export default function App() {
       const dbChanges = {};
       if (Object.prototype.hasOwnProperty.call(changes, "active")) dbChanges.active = changes.active;
       if (Object.prototype.hasOwnProperty.call(changes, "name")) dbChanges.name = normalizeText(changes.name);
-      if (Object.prototype.hasOwnProperty.call(changes, "phone")) dbChanges.phone = normalizeText(changes.phone);
-      if (Object.prototype.hasOwnProperty.call(changes, "cpf")) dbChanges.cpf = normalizeText(changes.cpf);
+      if (Object.prototype.hasOwnProperty.call(changes, "phone")) dbChanges.phone = normalizePhoneBR(changes.phone);
+      if (Object.prototype.hasOwnProperty.call(changes, "cpf")) dbChanges.cpf = normalizeCpf(changes.cpf);
       if (Object.prototype.hasOwnProperty.call(changes, "pixType")) dbChanges.pix_type = changes.pixType || "cpf";
-      if (Object.prototype.hasOwnProperty.call(changes, "pixKey")) dbChanges.pix_key = normalizeText(changes.pixKey);
+      if (Object.prototype.hasOwnProperty.call(changes, "pixKey")) {
+        const currentClient = clients.find((c) => c.id === id) || {};
+        const finalPixType = changes.pixType || dbChanges.pix_type || currentClient.pixType || "cpf";
+        const cleanPhoneForPix = Object.prototype.hasOwnProperty.call(changes, "phone") ? dbChanges.phone : currentClient.phone;
+        const cleanCpfForPix = Object.prototype.hasOwnProperty.call(changes, "cpf") ? dbChanges.cpf : currentClient.cpf;
+        dbChanges.pix_key = normalizePixKeyByType(finalPixType, changes.pixKey || (finalPixType === "cpf" ? cleanCpfForPix : finalPixType === "phone" ? cleanPhoneForPix : ""));
+      }
       if (Object.prototype.hasOwnProperty.call(changes, "defaultProviderId")) dbChanges.default_provider_id = changes.defaultProviderId || "vrb";
       if (Object.prototype.hasOwnProperty.call(changes, "notes")) dbChanges.notes = normalizeText(changes.notes);
 
